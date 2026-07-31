@@ -6,20 +6,47 @@ function fmt(n?: number | null, digits = 4) {
   return Number(n).toFixed(digits);
 }
 
+export type BaseModelInfo = {
+  name?: string;
+  hf_repo?: string;
+  score?: number | null;
+};
+
+function hfUrl(repo?: string | null) {
+  if (!repo) return null;
+  return `https://huggingface.co/${repo}`;
+}
+
 export function MinerDetail({
   miner,
   challenge,
   myHotkey,
+  baseModel,
+  onClose,
+  asDrawer = false,
 }: {
   miner: MinerRow | null;
   challenge: { margin: number; king_score?: number | null; required_score?: number | null };
   myHotkey: string;
+  baseModel?: BaseModelInfo | null;
+  onClose?: () => void;
+  asDrawer?: boolean;
 }) {
+  const baseRepo =
+    baseModel?.hf_repo || "openroboto-ai/pi05-libero-pytorch";
+  const baseName = baseModel?.name || "pi0.5";
+  const baseLink = hfUrl(baseRepo);
+
   if (!miner) {
     return (
       <section className="panel">
         <div className="panel-head">
           <h2>Miner detail</h2>
+          {onClose ? (
+            <button type="button" className="btn" onClick={onClose}>
+              Close
+            </button>
+          ) : null}
         </div>
         <div className="panel-body empty">Select a miner row.</div>
       </section>
@@ -32,20 +59,63 @@ export function MinerDetail({
     typeof challenge.required_score === "number" &&
     miner.avg_score > challenge.required_score;
   const committed = commitmentTime(miner);
+  const deltaVsBase =
+    miner.delta_vs_base ??
+    (typeof miner.avg_score === "number" && typeof baseModel?.score === "number"
+      ? miner.avg_score - baseModel.score
+      : null);
 
   return (
-    <section className="panel detail-panel">
+    <section className={`panel detail-panel ${asDrawer ? "drawer-panel" : ""}`}>
       <div className="panel-head">
         <h2>
           {miner.display_name} {isMine ? "· mine" : ""}
         </h2>
-        <span className={`pill ${miner.status}`}>{miner.status}</span>
+        <div className="chip-row">
+          <span className={`pill ${miner.status}`}>{miner.status}</span>
+          {onClose ? (
+            <button type="button" className="btn" onClick={onClose} aria-label="Close detail">
+              ✕ Close
+            </button>
+          ) : null}
+        </div>
       </div>
       <div className="panel-body detail-grid">
         <div className="commit-hero">
           <div className="commit-hero-label">Submission commit time</div>
           <div className="commit-hero-relative">{formatRelative(committed)}</div>
           <div className="commit-hero-absolute mono">{formatAbsolute(committed)}</div>
+        </div>
+
+        <div className="base-card">
+          <div className="commit-hero-label">Base model (subnet baseline)</div>
+          <div className="base-card-title">{baseName}</div>
+          <div className="mono base-card-repo">{baseRepo}</div>
+          <div className="muted" style={{ marginTop: 6 }}>
+            Baseline score:{" "}
+            <span className="mono">
+              {baseModel?.score == null ? "—" : Number(baseModel.score).toFixed(4)}
+            </span>
+            {deltaVsBase != null ? (
+              <>
+                {" "}
+                · Δ vs base <span className="mono">{deltaVsBase >= 0 ? "+" : ""}
+                {deltaVsBase.toFixed(4)}</span>
+              </>
+            ) : null}
+          </div>
+          <div className="chip-row" style={{ marginTop: 12 }}>
+            {baseLink ? (
+              <a className="btn primary" href={baseLink} target="_blank" rel="noreferrer">
+                Open base Hugging Face model
+              </a>
+            ) : null}
+            {miner.hf_url ? (
+              <a className="btn" href={miner.hf_url} target="_blank" rel="noreferrer">
+                Open miner HF model
+              </a>
+            ) : null}
+          </div>
         </div>
 
         <div className="timeline">
@@ -96,7 +166,7 @@ export function MinerDetail({
 
         <div className="kv">
           <div className="k">Hotkey</div>
-          <div className="mono">{miner.hotkey || "—"}</div>
+          <div className="mono break-all">{miner.hotkey || "—"}</div>
         </div>
         <div className="kv">
           <div className="k">Score</div>
@@ -112,8 +182,8 @@ export function MinerDetail({
           </div>
         </div>
         <div className="kv">
-          <div className="k">HF model</div>
-          <div>
+          <div className="k">Miner HF</div>
+          <div className="break-all">
             {miner.hf_url ? (
               <a className="linkish" href={miner.hf_url} target="_blank" rel="noreferrer">
                 {miner.hf_repo}@{miner.hf_commit?.slice(0, 10)}
@@ -124,8 +194,20 @@ export function MinerDetail({
           </div>
         </div>
         <div className="kv">
+          <div className="k">Base HF</div>
+          <div className="break-all">
+            {baseLink ? (
+              <a className="linkish" href={baseLink} target="_blank" rel="noreferrer">
+                {baseRepo}
+              </a>
+            ) : (
+              baseRepo
+            )}
+          </div>
+        </div>
+        <div className="kv">
           <div className="k">Task</div>
-          <div className="mono">{miner.task_id}</div>
+          <div className="mono break-all">{miner.task_id}</div>
         </div>
         <div className="kv">
           <div className="k">Seed / drand</div>
@@ -135,7 +217,7 @@ export function MinerDetail({
         </div>
         <div className="kv">
           <div className="k">Audit</div>
-          <div className="mono">
+          <div className="mono break-all">
             {miner.audit?.score_json_url || "—"}
             {miner.audit?.logs_url ? ` · logs ${miner.audit.logs_url}` : " · no remote logs_url"}
           </div>
@@ -180,14 +262,23 @@ export function MinerDetail({
           </div>
         </div>
 
-        <a
-          className="btn primary btn-block"
-          href={miner.hf_url || miner.hf_repo_url || "#"}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Open Hugging Face model
-        </a>
+        <div className="btn-stack">
+          {baseLink ? (
+            <a className="btn primary btn-block" href={baseLink} target="_blank" rel="noreferrer">
+              Open base Hugging Face model
+            </a>
+          ) : null}
+          {miner.hf_url || miner.hf_repo_url ? (
+            <a
+              className="btn btn-block"
+              href={miner.hf_url || miner.hf_repo_url || "#"}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open miner Hugging Face model
+            </a>
+          ) : null}
+        </div>
       </div>
     </section>
   );
