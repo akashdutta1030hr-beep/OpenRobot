@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# Local secrets / runtime
+.env
+.env.*
+miner.yaml
+validator.yaml
+**/state/
+**/logs/
+**/cache/
+*.log
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/

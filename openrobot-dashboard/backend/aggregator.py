@@ -1,0 +1,605 @@
+"""Upstream OpenRoboto API client + dashboard aggregation."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from typing import Any
+
+import httpx
+
+from config import settings
+
+_cache: dict[str, tuple[float, Any]] = {}
+_public_key: str | None = None
+
+
+def _cache_get(key: str) -> Any | None:
+    hit = _cache.get(key)
+    if not hit:
+        return None
+    ts, value = hit
+    if time.time() - ts > settings.cache_ttl_seconds:
+        return None
+    return value
+
+
+def _cache_set(key: str, value: Any) -> Any:
+    _cache[key] = (time.time(), value)
+    return value
+
+
+async def _get(
+    client: httpx.AsyncClient,
+    path: str,
+    *,
+    api_key: str | None = None,
+    params: dict | None = None,
+) -> Any:
+    headers = {"Accept": "application/json"}
+    if api_key:
+        headers["X-API-Key"] = api_key
+    url = path if path.startswith("http") else f"{settings.upstream_base}{path}"
+    resp = await client.get(url, headers=headers, params=params)
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    ctype = resp.headers.get("content-type", "")
+    if "json" in ctype or resp.text[:1] in "{[":
+        return resp.json()
+    return {"raw": resp.text, "content_type": ctype, "bytes": len(resp.content)}
+
+
+async def refresh_public_key(client: httpx.AsyncClient) -> str:
+    global _public_key
+    control = await _get(client, "/control.json")
+    key = (control or {}).get("public_key") or ""
+    _public_key = key
+    return key
+
+
+async def ensure_key(client: httpx.AsyncClient) -> str:
+    if _public_key:
+        return _public_key
+    return await refresh_public_key(client)
+
+
+def _parse_env_list(raw: Any) -> list[str]:
+    if isinstance(raw, list):
+        return [str(x) for x in raw]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return [str(x) for x in parsed]
+        except json.JSONDecodeError:
+            return [raw]
+    return []
+
+
+def _hf_url(repo: str | None, revision: str | None = None) -> str | None:
+    if not repo:
+        return None
+    base = f"https://huggingface.co/{repo}"
+    if revision:
+        return f"{base}/tree/{revision}"
+    return base
+
+
+def _short(hotkey: str | None, n: int = 12) -> str:
+    if not hotkey:
+        return "—"
+    return hotkey[:n]
+
+
+_dataset_cache: dict[str, Any] = {"ts": 0.0, "value": None}
+
+
+async def get_dataset_meta(client: httpx.AsyncClient, control: dict) -> dict:
+    if _dataset_cache["value"] is not None and time.time() - _dataset_cache["ts"] < 300:
+        return _dataset_cache["value"]
+
+    dataset = (control or {}).get("dataset") or {}
+    train_url = dataset.get("train_url") or f"{settings.upstream_base}/train.json"
+    val_url = dataset.get("val_url") or f"{settings.upstream_base}/val.json"
+    train_sum, val_sum = await asyncio.gather(
+        _summarize_dataset(client, train_url, "train"),
+        _summarize_dataset(client, val_url, "val"),
+    )
+    meta = {"version": dataset.get("version"), "train": train_sum, "val": val_sum}
+    _dataset_cache["ts"] = time.time()
+    _dataset_cache["value"] = meta
+    return meta
+
+
+async def _summarize_dataset(client: httpx.AsyncClient, url: str, label: str) -> dict:
+    last_err = ""
+    for attempt in range(3):
+        try:
+            async with client.stream(
+                "GET",
+                url,
+                headers={"Accept": "application/json"},
+                timeout=httpx.Timeout(180.0, connect=30.0),
+            ) as resp:
+                resp.raise_for_status()
+                chunks: list[bytes] = []
+                async for chunk in resp.aiter_bytes():
+                    chunks.append(chunk)
+                raw = b"".join(chunks)
+            return _dataset_from_bytes(url, label, raw)
+        except Exception as exc:  # noqa: BLE001
+            last_err = str(exc) or exc.__class__.__name__
+            await asyncio.sleep(0.8 * (attempt + 1))
+
+    # Fallback: curl is more reliable for large Cloudflare responses in some environments
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "curl",
+            "-fsSL",
+            url,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180)
+        if proc.returncode == 0 and stdout:
+            return _dataset_from_bytes(url, label, stdout)
+        last_err = stderr.decode("utf-8", errors="replace") or last_err or f"curl exit {proc.returncode}"
+    except Exception as exc:  # noqa: BLE001
+        last_err = str(exc) or last_err
+    return {"label": label, "url": url, "ok": False, "error": last_err}
+
+
+def _dataset_from_bytes(url: str, label: str, raw: bytes) -> dict:
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, list):
+        return {"label": label, "url": url, "ok": False, "error": "unexpected payload"}
+    sample = data[0] if data else {}
+    instructions = {
+        (ep.get("language_instruction") or "")
+        for ep in data
+        if isinstance(ep, dict) and ep.get("language_instruction")
+    }
+    suites = sorted(
+        {
+            ((ep.get("meta") or {}).get("suite") or "")
+            for ep in data
+            if isinstance(ep, dict) and (ep.get("meta") or {}).get("suite")
+        }
+    )
+    return {
+        "label": label,
+        "url": url,
+        "ok": True,
+        "episode_count": len(data),
+        "unique_instructions": len(instructions),
+        "suites": suites,
+        "sample_instruction": next(iter(instructions), None),
+        "license": sample.get("license") if isinstance(sample, dict) else None,
+        "bytes": len(raw),
+    }
+
+
+async def fetch_submission_detail(
+    client: httpx.AsyncClient, task_id: str, api_key: str
+) -> dict:
+    v1, legacy, score = await asyncio.gather(
+        _get(client, f"/api/v1/submissions/{task_id}", api_key=api_key),
+        _get(client, f"/api/submission/{task_id}", api_key=api_key),
+        _get(client, f"/api/v1/submissions/{task_id}/score.json", api_key=api_key),
+    )
+    return {"task_id": task_id, "v1": v1, "legacy": legacy, "score_json": score}
+
+
+def merge_miner_row(
+    *,
+    task_id: str,
+    queue_task: dict | None = None,
+    legacy: dict | None = None,
+    v1: dict | None = None,
+    leaderboard_row: dict | None = None,
+    rejection: dict | None = None,
+    weight: float | None = None,
+    score_map: float | None = None,
+) -> dict:
+    legacy = legacy or {}
+    v1 = v1 or {}
+    queue_task = queue_task or {}
+    leaderboard_row = leaderboard_row or {}
+    rejection = rejection or {}
+
+    hotkey = (
+        legacy.get("hotkey")
+        or (v1.get("miner") or {}).get("hotkey")
+        or queue_task.get("hotkey")
+        or (leaderboard_row.get("miner") or {}).get("hotkey")
+        or rejection.get("hotkey")
+        or ""
+    )
+    hf_repo = (
+        legacy.get("hf_repo_id")
+        or (v1.get("model") or {}).get("hf_repo")
+        or (leaderboard_row.get("model") or {}).get("hf_repo")
+        or rejection.get("hf_repo_id")
+        or ""
+    )
+    revision = (
+        legacy.get("hf_commit")
+        or (v1.get("model") or {}).get("revision")
+        or (leaderboard_row.get("model") or {}).get("revision")
+        or rejection.get("hf_commit")
+        or ""
+    )
+    model_name = (
+        (v1.get("model") or {}).get("name")
+        or (leaderboard_row.get("model") or {}).get("name")
+        or (hf_repo.split("/")[-1] if hf_repo else "")
+    )
+
+    result = legacy.get("result") or {}
+    env_scores = result.get("env_scores") or []
+    status = (
+        queue_task.get("status")
+        or legacy.get("status")
+        or v1.get("status")
+        or leaderboard_row.get("status")
+        or ("rejected" if rejection.get("reject_reason") else None)
+        or rejection.get("status")
+        or "unknown"
+    )
+    # Only mark rejected when there is no successful/scored queue/legacy record
+    if (
+        rejection.get("reject_reason")
+        and status not in {"done", "scored", "champion", "evaluating", "pending"}
+    ):
+        status = "rejected"
+    elif rejection.get("reject_reason") and status in {"done", "scored", "champion"}:
+        # Keep scored status; surface reject history in logs only
+        pass
+    elif rejection.get("reject_reason") and not legacy and not queue_task:
+        status = "rejected"
+
+    avg_score = None
+    if result.get("total_score") is not None:
+        avg_score = result.get("total_score")
+    elif (v1.get("score") or {}).get("mean") is not None:
+        avg_score = (v1.get("score") or {}).get("mean")
+    elif (leaderboard_row.get("score") or {}).get("mean") is not None:
+        avg_score = (leaderboard_row.get("score") or {}).get("mean")
+    elif score_map is not None:
+        avg_score = score_map
+
+    rank = leaderboard_row.get("rank")
+    board_status = leaderboard_row.get("status")
+
+    audit = (leaderboard_row.get("audit") or {}) | {
+        "score_json_url": ((v1.get("artifacts") or {}).get("score_json_url")
+                           or (leaderboard_row.get("audit") or {}).get("score_json_url")
+                           or ""),
+        "logs_url": ((v1.get("artifacts") or {}).get("logs_url")
+                     or (leaderboard_row.get("audit") or {}).get("logs_url")
+                     or ""),
+        "env_hash": ((v1.get("environment") or {}).get("env_hash")
+                     or (leaderboard_row.get("audit") or {}).get("env_hash")
+                     or ""),
+    }
+
+    logs: list[dict[str, Any]] = []
+    if result.get("error"):
+        logs.append({"level": "error", "source": "eval", "message": result["error"]})
+    if rejection.get("reject_reason"):
+        logs.append({"level": "error", "source": "scanner", "message": rejection["reject_reason"]})
+    for env in env_scores:
+        if env.get("error"):
+            logs.append(
+                {
+                    "level": "warn",
+                    "source": env.get("env_name", "env"),
+                    "message": env["error"],
+                }
+            )
+    if audit.get("logs_url"):
+        logs.append({"level": "info", "source": "audit", "message": f"Remote logs: {audit['logs_url']}"})
+    if not logs:
+        logs.append(
+            {
+                "level": "info",
+                "source": "system",
+                "message": f"No remote log URL published for {task_id}. Eval error fields are empty.",
+            }
+        )
+
+    success = bool(result.get("success")) if "success" in result else status in {
+        "done",
+        "scored",
+        "champion",
+    }
+    if status in {"failed", "rejected"}:
+        success = False
+
+    return {
+        "task_id": task_id,
+        "uid": legacy.get("uid") or queue_task.get("uid") or leaderboard_row.get("miner_uid") or rejection.get("uid"),
+        "hotkey": hotkey,
+        "display_name": (v1.get("miner") or {}).get("display_name")
+        or (leaderboard_row.get("miner") or {}).get("display_name")
+        or _short(hotkey),
+        "model_name": model_name,
+        "hf_repo": hf_repo,
+        "hf_commit": revision,
+        "hf_url": _hf_url(hf_repo, revision),
+        "hf_repo_url": _hf_url(hf_repo),
+        "round_num": legacy.get("round_num") or v1.get("round_id") or rejection.get("round_num") or 1,
+        "status": status,
+        "board_status": board_status,
+        "success": success,
+        "rank": rank,
+        "avg_score": avg_score,
+        "weight": weight,
+        "delta_vs_base": leaderboard_row.get("delta_vs_base"),
+        "tasks_passed": leaderboard_row.get("tasks_passed"),
+        "env_list": _parse_env_list(legacy.get("env_list")),
+        "env_scores": env_scores,
+        "eval_duration_sec": result.get("duration_sec"),
+        "eval_error": result.get("error") or rejection.get("reject_reason") or "",
+        "seed": legacy.get("seed") or (v1.get("environment") or {}).get("seed"),
+        "block_hash": legacy.get("block_hash"),
+        "drand_round": legacy.get("drand_round"),
+        "drand_random": legacy.get("drand_random"),
+        "model_hash": legacy.get("model_hash"),
+        "commit_block": legacy.get("commit_block") or queue_task.get("commit_block") or rejection.get("commit_block"),
+        "burn_block": legacy.get("burn_block") or queue_task.get("burn_block") or rejection.get("burn_block"),
+        "burn_tx_hash": rejection.get("burn_tx_hash"),
+        "commit_block_timestamp": rejection.get("commit_block_timestamp"),
+        "reject_reason": rejection.get("reject_reason"),
+        "submitted_at": legacy.get("submitted_at")
+        or v1.get("submitted_at")
+        or queue_task.get("submitted_at")
+        or leaderboard_row.get("submitted_at")
+        or rejection.get("created_at"),
+        "updated_at": legacy.get("updated_at"),
+        "created_at": legacy.get("created_at") or rejection.get("created_at"),
+        "audit": audit,
+        "logs": logs,
+        "sim": (v1.get("environment") or {}).get("sim"),
+    }
+
+
+async def build_dashboard(force: bool = False) -> dict:
+    cache_key = "dashboard"
+    if not force:
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            return cached
+
+    timeout = httpx.Timeout(settings.request_timeout)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        # Bootstrap key + control without auth
+        control = await _get(client, "/control.json") or {}
+        api_key = control.get("public_key") or await ensure_key(client)
+        global _public_key
+        _public_key = api_key
+
+        (
+            health,
+            current,
+            rounds,
+            leaderboard,
+            queue,
+            weights,
+            scores,
+            rank,
+            export,
+            rejections,
+            meta,
+            bench_queue,
+        ) = await asyncio.gather(
+            _get(client, "/health"),
+            _get(client, "/api/v1/rounds/current", api_key=api_key),
+            _get(client, "/api/v1/rounds", api_key=api_key, params={"limit": 20}),
+            _get(client, "/api/v1/leaderboard", api_key=api_key, params={"limit": 100}),
+            _get(client, "/api/v1/queue/status", api_key=api_key),
+            _get(client, "/api/weights", api_key=api_key),
+            _get(client, "/api/scores", api_key=api_key),
+            _get(client, "/api/rank", api_key=api_key),
+            _get(client, "/api/export", api_key=api_key),
+            _get(client, "/api/v1/scan-rejections"),
+            _get(client, "/api/v1/benchmark/meta", api_key=api_key),
+            _get(client, "/api/v1/benchmark/queue", api_key=api_key),
+        )
+
+        weights = weights or {}
+        scores = scores or {}
+        queue_tasks = (queue or {}).get("tasks") or []
+        lb_rows = (leaderboard or {}).get("rows") or []
+        rejection_list = (rejections or {}).get("rejections") or []
+        export_subs = (export or {}).get("submissions") or []
+
+        by_id: dict[str, dict] = {}
+
+        def ensure(tid: str) -> dict:
+            return by_id.setdefault(tid, {"task_id": tid})
+
+        for t in queue_tasks:
+            tid = t.get("task_id")
+            if tid:
+                ensure(tid)["queue"] = t
+        for row in lb_rows:
+            tid = row.get("submission_id")
+            if tid:
+                ensure(tid)["leaderboard"] = row
+        for sub in export_subs:
+            tid = sub.get("task_id")
+            if tid:
+                ensure(tid)["export"] = sub
+        for rej in rejection_list:
+            tid = rej.get("task_id")
+            if tid and tid in by_id and (by_id[tid].get("queue") or by_id[tid].get("legacy") or by_id[tid].get("leaderboard")):
+                bag = by_id[tid]
+                bag.setdefault("rejection_history", []).append(rej)
+                qstatus = (bag.get("queue") or {}).get("status") or (bag.get("legacy") or {}).get("status")
+                if qstatus in {None, "failed", "rejected", "unknown", "pending"}:
+                    bag["rejection"] = rej
+            else:
+                rid = f"rejected_{rej.get('id')}"
+                ensure(rid)["rejection"] = {
+                    **rej,
+                    "task_id": rid,
+                    "orig_task_id": tid,
+                }
+
+        # Enrich with per-submission detail (legacy has env_scores)
+        task_ids = list(by_id.keys())
+
+        async def enrich(tid: str) -> None:
+            if tid.startswith("rejected_") and not tid.startswith("task_"):
+                return
+            try:
+                detail = await fetch_submission_detail(client, tid, api_key)
+                by_id[tid]["v1"] = detail.get("v1")
+                by_id[tid]["legacy"] = detail.get("legacy")
+                by_id[tid]["score_json"] = detail.get("score_json")
+            except Exception as exc:  # noqa: BLE001
+                by_id[tid]["detail_error"] = str(exc)
+
+        await asyncio.gather(*(enrich(tid) for tid in task_ids))
+
+        miners: list[dict] = []
+        for tid, bag in by_id.items():
+            hotkey = (
+                (bag.get("legacy") or {}).get("hotkey")
+                or ((bag.get("v1") or {}).get("miner") or {}).get("hotkey")
+                or (bag.get("queue") or {}).get("hotkey")
+                or ((bag.get("leaderboard") or {}).get("miner") or {}).get("hotkey")
+                or (bag.get("rejection") or {}).get("hotkey")
+                or ""
+            )
+            # Prefer active rejection; else latest history entry for timestamps only
+            rejection_payload = bag.get("rejection")
+            if not rejection_payload:
+                hist = bag.get("rejection_history") or []
+                if hist:
+                    rejection_payload = hist[-1]
+
+            row = merge_miner_row(
+                task_id=tid,
+                queue_task=bag.get("queue"),
+                legacy=bag.get("legacy"),
+                v1=bag.get("v1"),
+                leaderboard_row=bag.get("leaderboard"),
+                rejection=rejection_payload,
+                weight=weights.get(hotkey),
+                score_map=scores.get(hotkey),
+            )
+            # If this rejection was history-only, don't force rejected status again
+            if bag.get("rejection") is None and rejection_payload and row.get("status") == "rejected":
+                qstatus = (bag.get("queue") or {}).get("status") or (bag.get("legacy") or {}).get("status")
+                if qstatus in {"done", "scored", "champion", "evaluating", "pending", "failed"}:
+                    row["status"] = qstatus
+                    row["reject_reason"] = None
+                    # keep timestamp fields from history
+            miners.append(row)
+
+        def sort_key(m: dict) -> tuple:
+            status_rank = {
+                "champion": 0,
+                "done": 1,
+                "scored": 1,
+                "evaluating": 2,
+                "pending": 3,
+                "failed": 4,
+                "rejected": 5,
+                "unknown": 6,
+            }.get(str(m.get("status")), 9)
+            score = m.get("avg_score")
+            score_v = -float(score) if isinstance(score, (int, float)) else 1.0
+            return (status_rank, score_v, m.get("submitted_at") or "")
+
+        miners.sort(key=sort_key)
+
+        status_counts: dict[str, int] = {}
+        for m in miners:
+            status_counts[m["status"]] = status_counts.get(m["status"], 0) + 1
+
+        dataset = await get_dataset_meta(client, control)
+
+        king_score = ((current or {}).get("round") or {}).get("champion", {}) or {}
+        king_score_v = king_score.get("score")
+        challenge_bar = (king_score_v + 0.02) if isinstance(king_score_v, (int, float)) else None
+
+        payload = {
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "upstream": settings.upstream_base,
+            "health": health,
+            "control": {
+                "round": control.get("round"),
+                "status": control.get("status"),
+                "payment": control.get("payment"),
+                "dataset": control.get("dataset"),
+                "training": control.get("training"),
+            },
+            "round": (current or {}).get("round"),
+            "rounds": rounds,
+            "benchmark_meta": meta,
+            "queue_summary": (queue or {}).get("summary"),
+            "benchmark_queue": bench_queue,
+            "leaderboard": leaderboard,
+            "rank": rank,
+            "weights": weights,
+            "scores": scores,
+            "export": export,
+            "rejections": rejections,
+            "dataset": dataset,
+            "challenge": {
+                "margin": 0.02,
+                "king_score": king_score_v,
+                "required_score": challenge_bar,
+            },
+            "stats": {
+                "miner_rows": len(miners),
+                "unique_hotkeys": len({m["hotkey"] for m in miners if m.get("hotkey")}),
+                "submission_count_reported": ((current or {}).get("round") or {}).get("submission_count"),
+                "status_counts": status_counts,
+                "weights_assigned": len(weights),
+                "rejection_total": (rejections or {}).get("total", len(rejection_list)),
+            },
+            "miners": miners,
+        }
+        return _cache_set(cache_key, payload)
+
+
+async def get_miner_detail(task_id: str) -> dict:
+    timeout = httpx.Timeout(settings.request_timeout)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        control = await _get(client, "/control.json") or {}
+        api_key = control.get("public_key") or ""
+        detail = await fetch_submission_detail(client, task_id, api_key)
+        weights = await _get(client, "/api/weights", api_key=api_key) or {}
+        hotkey = (detail.get("legacy") or {}).get("hotkey") or (
+            (detail.get("v1") or {}).get("miner") or {}
+        ).get("hotkey")
+        history = None
+        if hotkey:
+            round_num = (detail.get("legacy") or {}).get("round_num") or 1
+            history = await _get(
+                client,
+                f"/api/submission/history/{hotkey}/{round_num}",
+                api_key=api_key,
+            )
+            miner = await _get(client, f"/api/miner/{hotkey}", api_key=api_key)
+        else:
+            miner = None
+        row = merge_miner_row(
+            task_id=task_id,
+            legacy=detail.get("legacy"),
+            v1=detail.get("v1"),
+            weight=weights.get(hotkey) if hotkey else None,
+        )
+        return {
+            "miner": row,
+            "raw": detail,
+            "history": history,
+            "miner_endpoint": miner,
+            "logs": row.get("logs") or [],
+        }
