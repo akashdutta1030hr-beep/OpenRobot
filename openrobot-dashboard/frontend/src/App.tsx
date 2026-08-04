@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { DashboardPayload, MinerRow } from "./lib/types";
 import { MinerTable } from "./components/MinerTable";
 import { MinerDetail } from "./components/MinerDetail";
+import { MineIdentity, type MyMinerMeta } from "./components/MineIdentity";
 import { OverviewCards } from "./components/OverviewCards";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { WeightsPanel } from "./components/WeightsPanel";
@@ -11,12 +12,13 @@ import { Segmented, ToggleChip, TopNav, type AppView } from "./components/Nav";
 const MY_KEY = "openrobot.myHotkey";
 const VIEW_KEY = "openrobot.view";
 const DENSITY_KEY = "openrobot.density";
+const DEFAULT_HOTKEY = "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2";
 
 function loadMyHotkey() {
   try {
-    return localStorage.getItem(MY_KEY) || "";
+    return localStorage.getItem(MY_KEY) || DEFAULT_HOTKEY;
   } catch {
-    return "";
+    return DEFAULT_HOTKEY;
   }
 }
 
@@ -32,7 +34,7 @@ function loadView(): AppView {
   } catch {
     /* ignore */
   }
-  return "miners";
+  return "overview";
 }
 
 function commitmentMs(m: MinerRow): number {
@@ -97,6 +99,16 @@ export default function App() {
   useEffect(() => {
     refresh(true);
   }, []);
+
+  // Persist default pin so Mine view always opens your identity
+  useEffect(() => {
+    if (!myHotkey) return;
+    try {
+      localStorage.setItem(MY_KEY, myHotkey);
+    } catch {
+      /* ignore */
+    }
+  }, [myHotkey]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -193,6 +205,25 @@ export default function App() {
   }
 
   const mineRow = data?.miners.find((m) => myHotkey && m.hotkey === myHotkey) || null;
+  const myMeta: MyMinerMeta | null = data?.my_miner
+    ? data.my_miner
+    : myHotkey
+      ? {
+          hotkey_ss58: myHotkey,
+          hotkey_tail: myHotkey.slice(-12),
+          hf_user: "akashdutta1030",
+          hf_repo_id: `akashdutta1030/pi05-${myHotkey.slice(-12)}`,
+          hf_repo_url: `https://huggingface.co/akashdutta1030/pi05-${myHotkey.slice(-12)}`,
+          model_name: `pi05-${myHotkey.slice(-12)}`,
+          legacy_wrong_repo: "akashdutta1030/pi05-akash-challenger",
+          hf_user_valid: true,
+          protocol_ok: true,
+          notes: [
+            "HF username akashdutta1030 is valid.",
+            `Protocol repo must be akashdutta1030/pi05-${myHotkey.slice(-12)}.`,
+          ],
+        }
+      : null;
 
   return (
     <div className={`app density-${density}`}>
@@ -247,6 +278,18 @@ export default function App() {
 
           {view === "overview" && (
             <div className="overview-grid">
+              {myMeta ? (
+                <MineIdentity
+                  meta={myMeta}
+                  miner={mineRow}
+                  challenge={data.challenge}
+                  onOpenMiners={() => {
+                    if (mineRow) openMiner(mineRow.task_id);
+                    else changeView("mine");
+                  }}
+                />
+              ) : null}
+
               <section className="panel">
                 <div className="panel-head">
                   <h2>Quick actions</h2>
@@ -270,7 +313,9 @@ export default function App() {
                   </button>
                   <button type="button" className="action-card" onClick={() => changeView("mine")}>
                     <strong>My miner</strong>
-                    <span className="muted">{myHotkey ? "pinned" : "not pinned yet"}</span>
+                    <span className="muted mono">
+                      {myMeta ? myMeta.hf_repo_id : myHotkey ? "pinned" : "not pinned yet"}
+                    </span>
                   </button>
                   <button type="button" className="action-card" onClick={() => changeView("settings")}>
                     <strong>Settings</strong>
@@ -490,93 +535,101 @@ export default function App() {
           )}
 
           {view === "mine" && (
-            <div className="layout">
-              <section className="panel">
-                <div className="panel-head">
-                  <h2>My miner</h2>
-                </div>
-                <div className="panel-body">
-                  <div className="mine-box" style={{ marginBottom: 16 }}>
-                    <div className="field" style={{ flex: 1 }}>
-                      <label>Pin my miner hotkey</label>
-                      <input
-                        value={myDraft}
-                        placeholder="Paste your SS58 hotkey"
-                        onChange={(e) => setMyDraft(e.target.value)}
-                      />
-                    </div>
-                    <button className="btn primary" type="button" onClick={saveMyHotkey}>
-                      Save pin
-                    </button>
-                    <button
-                      className="btn"
-                      type="button"
-                      onClick={() => {
-                        setMyDraft("");
-                        setMyHotkey("");
-                        try {
-                          localStorage.removeItem(MY_KEY);
-                        } catch {
-                          /* ignore */
-                        }
-                      }}
-                    >
-                      Clear
-                    </button>
+            <div className="mine-layout">
+              {myMeta ? (
+                <MineIdentity
+                  meta={myMeta}
+                  miner={mineRow}
+                  challenge={data.challenge}
+                  onOpenMiners={() => {
+                    if (mineRow) openMiner(mineRow.task_id);
+                    else changeView("miners");
+                  }}
+                />
+              ) : null}
+
+              <div className="layout mine-lower">
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2>Pin / identity</h2>
                   </div>
-                  {!myHotkey ? (
-                    <div className="empty">Pin a hotkey to track your submission.</div>
-                  ) : !mineRow ? (
-                    <div className="empty">
-                      Hotkey pinned, but no matching public submission yet.
-                      <div className="mono" style={{ marginTop: 8 }}>
-                        {myHotkey}
+                  <div className="panel-body">
+                    <div className="mine-box" style={{ marginBottom: 16 }}>
+                      <div className="field" style={{ flex: 1 }}>
+                        <label>My miner hotkey (SS58)</label>
+                        <input
+                          value={myDraft}
+                          placeholder="Paste your SS58 hotkey"
+                          onChange={(e) => setMyDraft(e.target.value)}
+                        />
                       </div>
-                    </div>
-                  ) : (
-                    <div className="chip-row">
-                      <button type="button" className="btn primary" onClick={() => openMiner(mineRow.task_id)}>
-                        Open in miners view
+                      <button className="btn primary" type="button" onClick={saveMyHotkey}>
+                        Save pin
                       </button>
-                      {mineRow.hf_url ? (
-                        <a className="btn" href={mineRow.hf_url} target="_blank" rel="noreferrer">
-                          Open HF model
-                        </a>
-                      ) : null}
-                      <ToggleChip active={mineOnly} onClick={() => setMineOnly(true)}>
+                      <button
+                        className="btn"
+                        type="button"
+                        onClick={() => {
+                          setMyDraft(DEFAULT_HOTKEY);
+                          setMyHotkey(DEFAULT_HOTKEY);
+                          try {
+                            localStorage.setItem(MY_KEY, DEFAULT_HOTKEY);
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
+                      >
+                        Reset default
+                      </button>
+                    </div>
+                    <div className="chip-row">
+                      <ToggleChip active={mineOnly} onClick={() => setMineOnly((v) => !v)}>
                         Filter miners to mine
                       </ToggleChip>
+                      <a className="btn" href="http://127.0.0.1:5678" target="_blank" rel="noreferrer">
+                        Open local validator
+                      </a>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={() => changeView("overview")}
+                      >
+                        Overview
+                      </button>
                     </div>
+                  </div>
+                </section>
+                <aside className="side-stack">
+                  {mineRow ? (
+                    <MinerDetail
+                      miner={mineRow}
+                      challenge={data.challenge}
+                      myHotkey={myHotkey}
+                      baseModel={{
+                        name:
+                          data.round?.base_model?.name ||
+                          data.leaderboard?.baseline?.model_name ||
+                          "pi0.5",
+                        hf_repo:
+                          data.round?.base_model?.hf_repo ||
+                          data.leaderboard?.baseline?.hf_repo ||
+                          "openroboto-ai/pi05-libero-pytorch",
+                        score: data.leaderboard?.baseline?.score?.mean ?? null,
+                      }}
+                    />
+                  ) : (
+                    <section className="panel">
+                      <div className="panel-head">
+                        <h2>On-chain detail</h2>
+                      </div>
+                      <div className="panel-body empty">
+                        Not announced yet. Push to{" "}
+                        <span className="mono">{myMeta?.hf_repo_id}</span> then burn+announce.
+                      </div>
+                    </section>
                   )}
-                </div>
-              </section>
-              <aside className="side-stack">
-                {mineRow ? (
-                  <MinerDetail
-                    miner={mineRow}
-                    challenge={data.challenge}
-                    myHotkey={myHotkey}
-                    baseModel={{
-                      name:
-                        data.round?.base_model?.name ||
-                        data.leaderboard?.baseline?.model_name ||
-                        "pi0.5",
-                      hf_repo:
-                        data.round?.base_model?.hf_repo ||
-                        data.leaderboard?.baseline?.hf_repo ||
-                        "openroboto-ai/pi05-libero-pytorch",
-                      score: data.leaderboard?.baseline?.score?.mean ?? null,
-                    }}
-                  />
-                ) : (
-                  <section className="panel">
-                    <div className="panel-head">
-                      <h2>Miner detail</h2>
-                    </div>
-                    <div className="panel-body empty">No pinned miner selected.</div>
-                  </section>
-                )}
-              </aside>
+                </aside>
+              </div>
             </div>
           )}
 

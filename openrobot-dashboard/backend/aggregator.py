@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,6 +14,71 @@ from config import settings
 
 _cache: dict[str, tuple[float, Any]] = {}
 _public_key: str | None = None
+MY_MINER_PATH = Path("/root/OpenRobot/my_miner.json")
+
+
+def load_my_miner() -> dict[str, Any]:
+    try:
+        if MY_MINER_PATH.is_file():
+            return json.loads(MY_MINER_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+def synthesize_my_miner_row(meta: dict[str, Any], challenge: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Local identity row when the miner has not announced on-chain yet."""
+    hf_repo = meta.get("hf_repo_id") or ""
+    hotkey = meta.get("hotkey_ss58") or ""
+    model_name = meta.get("model_name") or (hf_repo.split("/")[-1] if hf_repo else "pi05-local")
+    return {
+        "task_id": f"local-mine-{meta.get('hotkey_tail') or 'me'}",
+        "uid": None,
+        "hotkey": hotkey,
+        "display_name": f"me · {meta.get('hotkey_tail') or hotkey[-12:]}",
+        "model_name": model_name,
+        "hf_repo": hf_repo,
+        "hf_commit": "",
+        "hf_url": meta.get("hf_repo_url") or (f"https://huggingface.co/{hf_repo}" if hf_repo else None),
+        "hf_repo_url": meta.get("hf_repo_url") or (f"https://huggingface.co/{hf_repo}" if hf_repo else None),
+        "round_num": 1,
+        "status": "local",
+        "board_status": "local",
+        "success": False,
+        "rank": None,
+        "avg_score": None,
+        "weight": None,
+        "delta_vs_base": None,
+        "tasks_passed": None,
+        "env_list": [],
+        "env_scores": [],
+        "eval_duration_sec": None,
+        "eval_error": "",
+        "seed": None,
+        "block_hash": None,
+        "drand_round": None,
+        "drand_random": None,
+        "model_hash": None,
+        "commit_block": None,
+        "burn_block": None,
+        "burn_tx_hash": None,
+        "commit_block_timestamp": None,
+        "reject_reason": None,
+        "submitted_at": None,
+        "updated_at": None,
+        "created_at": None,
+        "audit": {},
+        "logs": [
+            {
+                "level": "info",
+                "source": "local",
+                "message": "Pinned local miner identity — protocol HF repo not yet announced on-chain.",
+            }
+        ],
+        "sim": None,
+        "is_local_identity": True,
+        "challenge_required": (challenge or {}).get("required_score"),
+    }
 
 
 def _cache_get(key: str) -> Any | None:
@@ -527,6 +593,18 @@ async def build_dashboard(force: bool = False) -> dict:
         king_score = ((current or {}).get("round") or {}).get("champion", {}) or {}
         king_score_v = king_score.get("score")
         challenge_bar = (king_score_v + 0.02) if isinstance(king_score_v, (int, float)) else None
+        challenge = {
+            "margin": 0.02,
+            "king_score": king_score_v,
+            "required_score": challenge_bar,
+        }
+
+        my_miner = load_my_miner()
+        if my_miner.get("hotkey_ss58"):
+            hk = my_miner["hotkey_ss58"]
+            if not any(m.get("hotkey") == hk for m in miners):
+                miners.insert(0, synthesize_my_miner_row(my_miner, challenge))
+                status_counts["local"] = status_counts.get("local", 0) + 1
 
         payload = {
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -551,11 +629,8 @@ async def build_dashboard(force: bool = False) -> dict:
             "export": export,
             "rejections": rejections,
             "dataset": dataset,
-            "challenge": {
-                "margin": 0.02,
-                "king_score": king_score_v,
-                "required_score": challenge_bar,
-            },
+            "challenge": challenge,
+            "my_miner": my_miner or None,
             "stats": {
                 "miner_rows": len(miners),
                 "unique_hotkeys": len({m["hotkey"] for m in miners if m.get("hotkey")}),

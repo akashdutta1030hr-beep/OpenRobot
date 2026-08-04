@@ -1135,4 +1135,213 @@ tr.active .time-relative {
   }
 }
 
+/* ─── My miner identity hero ─────────────────────────────── */
+.mine-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mine-lower {
+  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+}
+
+.mine-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 24px 18px;
+  border-color: rgba(184, 242, 74, 0.28);
+  background:
+    linear-gradient(135deg, rgba(184, 242, 74, 0.1), rgba(18, 26, 24, 0.95) 45%, rgba(16, 23, 21, 0.98));
+  animation: riseIn 0.45s ease both;
+}
+
+.mine-hero-glow {
+  position: absolute;
+  inset: -30% 40% auto -10%;
+  height: 70%;
+  background: radial-gradient(circle, rgba(184, 242, 74, 0.18), transparent 60%);
+  pointer-events: none;
+  animation: driftSoft 7s ease-in-out infinite alternate;
+}
+
+.mine-hero-top {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.mine-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--signal);
+  margin-bottom: 8px;
+}
+
+.mine-title {
+  margin: 0;
+  font-size: clamp(1.6rem, 3vw, 2.35rem);
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.mine-repo {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 0.95rem;
+  text-decoration: none;
+  color: var(--info);
+}
+.mine-repo:hover { text-decoration: underline; }
+.mine-repo-org { color: var(--muted); }
+.mine-repo-name { color: var(--signal); font-weight: 600; }
+
+.mine-verdict {
+  min-width: 220px;
+  border-radius: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: rgba(7, 11, 10, 0.55);
+}
+.mine-verdict.go {
+  border-color: rgba(61, 214, 140, 0.45);
+  background: rgba(61, 214, 140, 0.1);
+}
+.mine-verdict.hold {
+  border-color: rgba(240, 180, 41, 0.4);
+  background: rgba(240, 180, 41, 0.08);
+}
+.mine-verdict.wait {
+  border-color: rgba(110, 200, 255, 0.3);
+  background: rgba(110, 200, 255, 0.06);
+}
+.mine-verdict-label {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.mine-verdict-score {
+  margin-top: 6px;
+  font-size: 1.8rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.mine-verdict-sub {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.mine-stats {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+.mine-stat {
+  background: rgba(7, 11, 10, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.mine-stat label {
+  display: block;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.mine-stat strong {
+  font-size: 0.95rem;
+  word-break: break-all;
+}
+.ok-text { color: var(--ok); }
+.bad-text { color: var(--danger); }
+
+.mine-meta-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.chip {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: rgba(7, 11, 10, 0.4);
+}
+.chip.warn {
+  color: var(--amber);
+  border-color: rgba(240, 180, 41, 0.35);
+  background: rgba(240, 180, 41, 0.08);
+}
+
+.mine-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.mine-notes {
+  position: relative;
+  margin: 14px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.mine-hotkey {
+  position: relative;
+  margin-top: 14px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  word-break: break-all;
+  opacity: 0.85;
+}
+
+.pill.local,
+.pill.pending {
+  background: rgba(110, 200, 255, 0.12);
+  color: var(--info);
+}
+
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes driftSoft {
+  from { transform: translateY(0); }
+  to { transform: translateY(10px); }
+}
+
+@media (max-width: 1100px) {
+  .mine-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mine-lower { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
+  .mine-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Overview: let mine hero span full width above the 2-col grid */
+.overview-grid > .mine-hero {
+  grid-column: 1 / -1;
+}
+
+
 

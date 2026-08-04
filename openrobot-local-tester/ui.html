@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenRobot Local Validator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink:#070b0a; --panel:#111916; --line:rgba(200,245,66,.14);
+      --lime:#c8f542; --amber:#ffc857; --cyan:#7ad7ff; --rose:#ff7a7a; --mist:#93a89f; --text:#e8f2ec;
+      --mono:"IBM Plex Mono",ui-monospace,monospace; --sans:"Syne",system-ui,sans-serif;
+    }
+    *{box-sizing:border-box} html,body{margin:0;min-height:100%}
+    body{
+      font-family:var(--sans);color:var(--text);
+      background:
+        radial-gradient(800px 420px at 0% -10%,rgba(200,245,66,.1),transparent 55%),
+        radial-gradient(700px 400px at 100% 0%,rgba(255,200,87,.07),transparent 50%),
+        linear-gradient(165deg,#050807,#0b1310 50%,#090f0d);
+    }
+    button,select{font:inherit;cursor:pointer;border:0}
+    a{color:inherit}
+    .shell{max-width:1240px;margin:0 auto;padding:18px 20px 48px}
+    .mono{font-family:var(--mono)}
+    .topbar{display:flex;justify-content:space-between;gap:14px;align-items:center;padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:18px}
+    .brand{display:flex;gap:12px;align-items:center}
+    .mark{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--lime),#7fbf2a);box-shadow:0 8px 24px rgba(200,245,66,.2)}
+    .brand h1{margin:0;font-size:1.2rem;letter-spacing:-.03em}
+    .brand p{margin:2px 0 0;color:var(--mist);font-size:.75rem}
+    .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+    .chip{font-family:var(--mono);font-size:.65rem;padding:6px 9px;border-radius:999px;border:1px solid var(--line);color:var(--mist);background:rgba(16,23,21,.85)}
+    .chip.ok{color:var(--lime);border-color:rgba(200,245,66,.35);background:rgba(200,245,66,.1)}
+    .chip.warn{color:var(--amber);border-color:rgba(255,200,87,.35);background:rgba(255,200,87,.1)}
+    .chip.bad{color:var(--rose);border-color:rgba(255,122,122,.35);background:rgba(255,122,122,.1)}
+    .grid{display:grid;grid-template-columns:320px 1fr;gap:16px;align-items:start}
+    @media(max-width:960px){.grid{grid-template-columns:1fr}}
+    .card{background:linear-gradient(180deg,rgba(22,32,28,.94),rgba(16,23,21,.97));border:1px solid var(--line);border-radius:16px;padding:14px 15px;box-shadow:0 14px 40px rgba(0,0,0,.28)}
+    .card h2{margin:0;font-size:.9rem;letter-spacing:-.02em}
+    .muted{color:var(--mist);font-size:.74rem;line-height:1.4}
+    .stack{display:flex;flex-direction:column;gap:12px}
+    .row{display:flex;gap:8px;align-items:center}.spread{justify-content:space-between}
+    .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .stat{background:rgba(7,11,10,.5);border-radius:12px;padding:10px;border:1px solid rgba(255,255,255,.04)}
+    .stat label{display:block;font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;color:var(--mist);margin-bottom:4px}
+    .stat strong{font-size:1.25rem;letter-spacing:-.03em}
+    .stat.amber strong{color:var(--amber)}.stat.lime strong{color:var(--lime)}
+    .btn{display:inline-flex;align-items:center;justify-content:center;border-radius:11px;padding:10px 12px;font-weight:700;font-size:.8rem;transition:transform .12s ease,filter .12s}
+    .btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
+    .btn:disabled{opacity:.55;cursor:not-allowed}
+    .btn-p{background:var(--lime);color:#0a1208;flex:1}
+    .btn-s{background:var(--amber);color:#1a1204;flex:1}
+    .btn-stop{background:var(--rose);color:#fff;flex:1}
+    .btn-g{background:transparent;color:var(--mist);border:1px solid var(--line);padding:7px 10px;font-size:.72rem}
+    select,.field,input[type=text]{width:100%;background:#0b1210;color:var(--text);border:1px solid rgba(200,245,66,.18);border-radius:11px;padding:10px 11px;outline:0;font-family:var(--mono);font-size:.78rem}
+    .flabel{display:block;font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--mist);margin:8px 0 6px}
+    .me{border-color:rgba(200,245,66,.28);background:linear-gradient(135deg,rgba(200,245,66,.1),rgba(16,23,21,.96))}
+    .me .repo{color:var(--cyan);font-size:.78rem;text-decoration:none;word-break:break-all}
+    .me .repo:hover{text-decoration:underline}
+    .hf-link{
+      display:inline-flex;align-items:center;gap:6px;max-width:100%;margin-top:8px;
+      color:var(--cyan);font-family:var(--mono);font-size:.68rem;text-decoration:none;
+      padding:7px 10px;border:1px solid rgba(122,215,255,.22);border-radius:10px;background:rgba(122,215,255,.06);
+    }
+    .hf-link:hover{text-decoration:underline;border-color:rgba(122,215,255,.4)}
+    .hf-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .status-line{margin-top:8px;font-family:var(--mono);font-size:.68rem;color:var(--mist);line-height:1.35}
+    .run-actions{display:flex;gap:8px;margin-top:12px}
+    .peer-note{margin:10px 0 0;color:var(--mist);font-size:.7rem;line-height:1.4}
+    .runs{max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+    .run{border:1px solid rgba(255,255,255,.05);background:rgba(7,11,10,.4);border-radius:12px;padding:9px 10px;cursor:pointer}
+    .run.active{border-color:rgba(200,245,66,.5);background:rgba(200,245,66,.08)}
+    .run .t{font-size:.8rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .run .m{display:flex;justify-content:space-between;gap:8px;margin-top:4px;font-family:var(--mono);font-size:.62rem;color:var(--mist)}
+    .pill{display:inline-block;margin-top:6px;font-size:.62rem;font-weight:700;padding:3px 7px;border-radius:999px}
+    .v-submit{background:var(--lime);color:#0a1208}
+    .v-failed{background:var(--rose);color:#fff}
+    .v-hold,.v-hold_margin,.v-hold_below,.v-hold_mimic,.v-hold_no_king,.v-incomplete,.v-pending,.v-stopped{background:var(--amber);color:#1a1204}
+    .verdict{border-radius:16px;padding:16px;border:1px solid transparent;margin-bottom:12px;position:relative}
+    .verdict.submit{background:linear-gradient(135deg,rgba(200,245,66,.16),rgba(16,23,21,.95));border-color:rgba(200,245,66,.4)}
+    .verdict.failed{background:linear-gradient(135deg,rgba(255,122,122,.14),rgba(16,23,21,.95));border-color:rgba(255,122,122,.4)}
+    .verdict.hold,.verdict.hold_margin,.verdict.hold_below,.verdict.hold_mimic,.verdict.pending,.verdict.incomplete{background:linear-gradient(135deg,rgba(255,200,87,.12),rgba(16,23,21,.95));border-color:rgba(255,200,87,.35)}
+    .verdict .k{font-family:var(--mono);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;opacity:.85;margin-bottom:6px}
+    .verdict h3{margin:0;font-size:1.15rem;letter-spacing:-.03em;line-height:1.2}
+    .verdict .s{margin:8px 0 0;color:#d5e5dc;font-size:.84rem;line-height:1.5}
+    .verdict ul{margin:8px 0 0;padding-left:16px;color:var(--mist);font-size:.76rem}
+    .conf{position:absolute;top:12px;right:12px;font-family:var(--mono);font-size:.6rem;padding:4px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.12);color:var(--mist)}
+    .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+    @media(max-width:900px){.metrics{grid-template-columns:1fr 1fr}}
+    .metric{background:rgba(7,11,10,.45);border:1px solid rgba(255,255,255,.05);border-radius:14px;padding:12px}
+    .metric label{display:block;font-size:.6rem;color:var(--mist);letter-spacing:.06em;text-transform:uppercase}
+    .metric strong{display:block;margin-top:6px;font-size:1.25rem;letter-spacing:-.03em}
+    .metric .sub{margin-top:3px;font-family:var(--mono);font-size:.62rem;color:var(--mist)}
+    .bars{display:flex;flex-direction:column;gap:10px}
+    .bar-row label{display:flex;justify-content:space-between;font-size:.74rem;margin-bottom:5px}
+    .track{height:8px;border-radius:999px;background:#0b1210;overflow:hidden}
+    .fill{height:100%;width:0;border-radius:inherit;transition:width .5s ease}
+    .fill.me{background:linear-gradient(90deg,#7fbf2a,var(--lime))}
+    .fill.king{background:linear-gradient(90deg,#d49a2a,var(--amber))}
+    .fill.req{background:linear-gradient(90deg,#c44d4d,var(--rose))}
+    .fill.base{background:#5d6f68}
+    table{width:100%;border-collapse:collapse;font-size:.76rem}
+    th,td{padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.05);text-align:left}
+    th{color:var(--mist);font-size:.62rem;text-transform:uppercase;letter-spacing:.05em}
+    td.num{font-family:var(--mono);text-align:center} tr.swap td:first-child{color:var(--amber)}
+    .console{background:#050807;border:1px solid rgba(200,245,66,.1);border-radius:12px;height:240px;overflow:auto;padding:10px 12px;font-family:var(--mono);font-size:.68rem;line-height:1.5;color:#9fdf6e}
+    .progress{height:5px;background:#0b1210;border-radius:999px;overflow:hidden;margin-top:8px}
+    .progress>div{height:100%;width:0;background:linear-gradient(90deg,#7fbf2a,var(--lime));transition:width .3s ease}
+    .empty{min-height:420px;display:grid;place-items:center;text-align:center;padding:36px 20px}
+    .empty h2{margin:0;font-size:2rem;letter-spacing:-.04em}
+    .src-row{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+    .src-btn{
+      flex:1; min-width:0; border:1px solid var(--line); background:#0d1110; color:var(--mist);
+      border-radius:999px; padding:8px 10px; font-size:.72rem; font-weight:700; cursor:pointer;
+    }
+    .src-btn.active{border-color:rgba(200,245,66,.45); color:var(--lime); background:rgba(200,245,66,.08)}
+    .hidden{display:none!important}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true"></div>
+        <div>
+          <h1>OpenRobot Local Validator</h1>
+          <p>Real MuJoCo · libero_pro_custom_1 · same path as production</p>
+        </div>
+      </div>
+      <div class="chips">
+        <span class="chip" id="chip-port">:5678</span>
+        <span class="chip" id="chip-harness">HARNESS …</span>
+        <span class="chip" id="chip-mode">MODE …</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <aside class="stack">
+        <section class="card me">
+          <div class="muted mono" style="letter-spacing:.1em;text-transform:uppercase;color:var(--lime);font-size:.62rem">My miner · protocol HF</div>
+          <div style="font-size:1.2rem;font-weight:800;letter-spacing:-.03em;margin-top:6px" id="me-model">pi05-6YM1X5xNCoQZ</div>
+          <a class="repo mono" id="me-repo" href="https://huggingface.co/joseneto023dev/pi05-6YM1X5xNCoQZ" target="_blank" rel="noreferrer">joseneto023dev/pi05-6YM1X5xNCoQZ</a>
+          <div class="muted mono" style="margin-top:6px;font-size:.62rem;word-break:break-all">5GbMw1L3y1zPhHKNgd8bsmnVhCKbqDPp5nr86YM1X5xNCoQZ</div>
+          <div class="row" style="margin-top:10px;flex-wrap:wrap">
+            <span class="chip warn" id="my-repo-status">checking HF…</span>
+            <a class="btn btn-g" href="http://127.0.0.1:5297" target="_blank" rel="noreferrer">Dashboard</a>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="row spread"><h2>Live king</h2><button class="btn btn-g" id="fetch-king-btn" type="button">Refresh</button></div>
+          <div class="muted mono" id="king-name" style="margin-top:8px">Loading…</div>
+          <div class="muted mono" id="king-repo" style="font-size:.62rem;margin-top:3px">—</div>
+          <div class="stats">
+            <div class="stat amber"><label>Official</label><strong id="king-score">—</strong></div>
+            <div class="stat lime"><label>Need</label><strong id="king-required">—</strong></div>
+          </div>
+          <div class="muted" style="margin-top:8px">Weights: <span id="king-local" class="mono">—</span></div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn btn-s" id="download-king-btn" type="button">Download</button>
+            <button class="btn btn-p" id="compare-btn" type="button">Challenge</button>
+          </div>
+          <p class="muted" id="king-note" style="margin:8px 0 0"></p>
+        </section>
+
+        <section class="card">
+          <h2>Run evaluation</h2>
+          <label class="flabel">Source</label>
+          <div class="src-row" id="source-row">
+            <button class="src-btn active" type="button" data-src="mine">My model</button>
+            <button class="src-btn" type="button" data-src="king">King</button>
+            <button class="src-btn" type="button" data-src="peer">Other miner</button>
+          </div>
+
+          <div id="src-mine-panel" style="margin-top:10px">
+            <label class="flabel" for="model-select-mine">Local challenger</label>
+            <select id="model-select-mine"></select>
+          </div>
+
+          <div id="src-king-panel" class="hidden" style="margin-top:10px">
+            <div class="muted mono" id="king-pick-label">—</div>
+            <p class="muted" id="king-pick-note" style="margin:6px 0 0">Download king weights before running real eval on them.</p>
+          </div>
+
+          <div id="src-peer-panel" class="hidden" style="margin-top:10px">
+            <label class="flabel" for="peer-select">Miner from dashboard</label>
+            <select id="peer-select"></select>
+
+            <label class="flabel" for="peer-repo">HF repo / URL</label>
+            <input id="peer-repo" type="text" placeholder="user/pi05-xxxx or full HF URL">
+
+            <a class="hf-link" id="peer-hf-link" href="#" target="_blank" rel="noreferrer"><span>Open on Hugging Face ↗</span></a>
+
+            <label class="flabel" for="peer-rev">Revision (optional)</label>
+            <input id="peer-rev" type="text" placeholder="commit hash or leave blank">
+
+            <div class="status-line" id="peer-status">Pick a miner, download, then eval.</div>
+            <div class="row" style="margin-top:10px;gap:8px">
+              <button class="btn btn-s" id="download-peer-btn" type="button" style="flex:1">Download</button>
+              <button class="btn btn-g" id="refresh-peers-btn" type="button">Refresh</button>
+            </div>
+            <p class="peer-note">Cached for eval only — does not overwrite your challenger (<span class="mono">joseneto023dev/pi05-6YM1X5xNCoQZ</span>).</p>
+          </div>
+
+          <div class="run-actions">
+            <button class="btn btn-p" id="run-btn" type="button">Run real eval</button>
+            <button class="btn btn-stop hidden" id="stop-btn" type="button">Stop</button>
+          </div>
+          <p class="muted" style="margin:8px 0 0">One MuJoCo job at a time. Stop before starting another, or if training needs the GPU.</p>
+        </section>
+
+        <section class="card">
+          <div class="row spread">
+            <h2>History</h2>
+            <div class="row" style="gap:6px">
+              <span class="muted mono" id="runs-count">0</span>
+              <button class="btn btn-g" id="stop-all-btn" type="button">Stop all</button>
+            </div>
+          </div>
+          <div class="runs" id="runs-list" style="margin-top:8px"></div>
+        </section>
+      </aside>
+
+      <main class="stack">
+        <section class="card hidden" id="active-progress-card">
+          <div class="row spread">
+            <strong id="active-title" style="color:var(--lime);font-size:.85rem">Evaluator active</strong>
+            <div class="row" style="gap:8px">
+              <span class="mono muted" id="active-progress-text">0%</span>
+              <button class="btn btn-stop" id="stop-active-btn" type="button" style="flex:0;padding:7px 12px;font-size:.72rem">Stop</button>
+            </div>
+          </div>
+          <div class="progress"><div id="active-progress-bar"></div></div>
+          <div class="row spread" style="margin-top:12px;align-items:flex-end">
+            <div>
+              <div class="muted mono" style="font-size:.65rem;letter-spacing:.1em;text-transform:uppercase">Live score (partial)</div>
+              <div class="mono" id="active-live-score" style="font-size:1.6rem;color:var(--lime);line-height:1.1">—</div>
+            </div>
+            <div class="mono muted" id="active-live-meta" style="font-size:.72rem;text-align:right;max-width:42ch"></div>
+          </div>
+        </section>
+
+        <section class="card empty" id="no-run-selected">
+          <div>
+            <div class="muted mono" style="letter-spacing:.12em;text-transform:uppercase;color:var(--lime)">King of the hill</div>
+            <h2>Score like the validator</h2>
+            <p class="muted" style="max-width:36ch;margin:10px auto 0">Challenge the king with your protocol model. Only a real score ≥ king+0.02 unlocks submit.</p>
+            <div class="row" style="justify-content:center;margin-top:16px">
+              <button class="btn btn-p" id="hero-compare-btn" type="button" style="flex:0 0 auto;min-width:160px">Challenge king</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="analysis-detail" class="hidden stack">
+          <div class="verdict hold" id="verdict-banner">
+            <div class="conf" id="verdict-confidence">—</div>
+            <div class="k" id="verdict-kicker">Recommendation</div>
+            <h3 id="verdict-headline">—</h3>
+            <p class="s" id="verdict-summary"></p>
+            <ul id="verdict-actions"></ul>
+          </div>
+
+          <div class="metrics">
+            <div class="metric"><label>Model</label><strong id="det-model-name" style="font-size:.95rem">—</strong><div class="sub" id="det-model-source">—</div></div>
+            <div class="metric"><label>Score</label><strong id="det-avg-score" style="color:var(--lime)">—</strong><div class="sub" id="det-mode">—</div></div>
+            <div class="metric"><label>Δ vs king</label><strong id="det-delta" style="color:var(--cyan)">—</strong><div class="sub" id="det-required">—</div></div>
+            <div class="metric"><label>Submit?</label><strong id="det-beats">—</strong><div class="sub" id="det-can-submit">—</div></div>
+          </div>
+
+          <div class="card">
+            <h2>Bars</h2>
+            <div class="bars" style="margin-top:10px">
+              <div class="bar-row"><label><span>Baseline</span><span id="base-val">—</span></label><div class="track"><div class="fill base" id="base-bar"></div></div></div>
+              <div class="bar-row"><label><span id="comp-run-name">This run</span><span id="comp-run-val">—</span></label><div class="track"><div class="fill me" id="comp-run-bar"></div></div></div>
+              <div class="bar-row"><label><span id="king-bar-label">King</span><span id="king-bar-val">—</span></label><div class="track"><div class="fill king" id="king-bar"></div></div></div>
+              <div class="bar-row"><label><span>Required (+margin)</span><span id="req-bar-val">—</span></label><div class="track"><div class="fill req" id="req-bar"></div></div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Suites</h2>
+            <p class="muted" style="margin:4px 0 8px">Swap suites are double-weighted in custom_1 scoring.</p>
+            <table><thead><tr><th>Env</th><th style="text-align:center">Success</th><th style="text-align:center">n</th><th style="text-align:center">Note</th></tr></thead><tbody id="suites-body"></tbody></table>
+          </div>
+
+          <div class="card">
+            <h2>Console</h2>
+            <div class="console" id="terminal-console" style="margin-top:8px"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+<script>
+  let activeRunId=null, selectedRunId=null, kingInfo=null, leaderboard=null, modelsCache=[];
+  let evalSource='mine';
+  const $=id=>document.getElementById(id);
+  const pct=x=>x==null||Number.isNaN(Number(x))?'—':`${(Number(x)*100).toFixed(2)}%`;
+  const vClass=v=>`v-${v||'pending'}`;
+
+  function setSource(src){
+    evalSource=src;
+    document.querySelectorAll('.src-btn').forEach(b=>b.classList.toggle('active', b.dataset.src===src));
+    $('src-mine-panel').classList.toggle('hidden', src!=='mine');
+    $('src-king-panel').classList.toggle('hidden', src!=='king');
+    $('src-peer-panel').classList.toggle('hidden', src!=='peer');
+  }
+
+  async function loadHarness(){
+    try{
+      const h=await (await fetch('/api/harness')).json();
+      $('chip-harness').textContent=h.real_harness_ready?'HARNESS READY':'HARNESS SETUP…';
+      $('chip-harness').className=`chip ${h.real_harness_ready?'ok':'warn'}`;
+      if(h.will_use_real_eval){$('chip-mode').textContent=`REAL · ${h.benchmark} · ${h.num_trials}t`;$('chip-mode').className='chip ok';}
+      else{$('chip-mode').textContent='MIMIC';$('chip-mode').className='chip warn';}
+    }catch{ $('chip-harness').textContent='HARNESS ERR'; $('chip-harness').className='chip bad'; }
+  }
+
+  async function loadKing(){
+    kingInfo=await (await fetch('/api/king')).json();
+    $('king-name').textContent=`${kingInfo.display_name||'—'} / ${kingInfo.model_name||'—'}`;
+    $('king-repo').textContent=`${kingInfo.hf_repo||'—'}@${(kingInfo.revision||'').slice(0,12)}`;
+    $('king-score').textContent=Number(kingInfo.official_score).toFixed(4);
+    $('king-required').textContent=Number(kingInfo.required_to_dethrone).toFixed(4);
+    $('king-local').textContent=kingInfo.local_ready?'READY':'NOT DOWNLOADED';
+    $('king-local').style.color=kingInfo.local_ready?'var(--lime)':'var(--rose)';
+    $('king-bar-label').textContent=`King — ${kingInfo.display_name||''}`;
+    $('king-bar-val').textContent=pct(kingInfo.official_score);
+    $('king-bar').style.width=`${Math.min(100,Number(kingInfo.official_score||0)*100)}%`;
+    $('req-bar-val').textContent=pct(kingInfo.required_to_dethrone);
+    $('req-bar').style.width=`${Math.min(100,Number(kingInfo.required_to_dethrone||0)*100)}%`;
+    if(kingInfo.baseline_score!=null){$('base-val').textContent=pct(kingInfo.baseline_score);$('base-bar').style.width=`${Math.min(100,Number(kingInfo.baseline_score)*100)}%`;}
+    $('king-note').textContent=kingInfo.local_ready?'King cached locally.':'Download optional — official score already drives the bar.';
+    $('king-pick-label').textContent=`${kingInfo.display_name||'—'} · ${kingInfo.hf_repo||'—'} · official ${Number(kingInfo.official_score).toFixed(4)}`;
+    $('king-pick-note').textContent=kingInfo.local_ready
+      ? 'King weights READY — Run real eval will score the king locally.'
+      : 'King weights NOT DOWNLOADED — click Download in Live king first.';
+  }
+
+  async function loadLeaderboard(){
+    try{
+      leaderboard=await (await fetch('/api/leaderboard')).json();
+    }catch(e){
+      leaderboard={miners:[]};
+    }
+    const sel=$('peer-select');
+    const prev=sel.value;
+    sel.innerHTML='';
+    const opt0=document.createElement('option');
+    opt0.value=''; opt0.textContent=`— ${(leaderboard.miners||[]).length} miners from dashboard —`;
+    sel.appendChild(opt0);
+    (leaderboard.miners||[]).forEach(m=>{
+      const o=document.createElement('option');
+      o.value=m.hf_repo;
+      o.dataset.revision=m.revision||'';
+      o.dataset.display=m.display_name||'';
+      o.dataset.score=m.official_score??'';
+      o.dataset.ready=m.local_ready?'1':'0';
+      o.dataset.hfurl=m.hf_url||'';
+      let tag='peer';
+      if(m.is_king) tag='KING';
+      else if(m.is_mine) tag='MINE';
+      else if(m.rank) tag=`#${m.rank}`;
+      else if(m.status) tag=String(m.status).toUpperCase();
+      const ready=m.local_ready?'ready':'need DL';
+      const sc=m.official_score!=null?Number(m.official_score).toFixed(4):'—';
+      o.textContent=`${tag} ${m.display_name} · ${m.model_name} · ${sc} · ${ready}`;
+      sel.appendChild(o);
+    });
+    if(prev) sel.value=prev;
+    onPeerSelect();
+  }
+
+  function hfBrowseUrl(raw, rev){
+    const t=(raw||'').trim();
+    if(!t) return '#';
+    let repo=t, revision=(rev||'').trim()||null;
+    if(t.includes('huggingface.co/')){
+      const part=t.split('huggingface.co/')[1].split('?')[0].replace(/^\/+|\/+$/g,'');
+      const bits=part.split('/');
+      if(bits.length>=2){
+        repo=`${bits[0]}/${bits[1]}`;
+        if(!revision && bits.length>=4 && ['tree','blob','resolve','commit'].includes(bits[2])) revision=bits[3];
+      }
+    } else if(t.includes('@')){
+      const parts=t.split('@'); repo=parts[0]; if(!revision) revision=parts[1];
+    }
+    if(!repo.includes('/')) return '#';
+    return revision
+      ? `https://huggingface.co/${repo}/tree/${revision}`
+      : `https://huggingface.co/${repo}`;
+  }
+
+  function syncPeerHfLink(){
+    const url=hfBrowseUrl($('peer-repo').value, $('peer-rev').value);
+    const a=$('peer-hf-link');
+    const label=a.querySelector('span')||a;
+    if(!url || url==='#'){
+      a.href='#';
+      label.textContent='Select miner or paste HF URL ↗';
+      a.style.opacity='0.45';
+      a.onclick=e=>e.preventDefault();
+      return;
+    }
+    const short=url.replace('https://huggingface.co/','');
+    const shown=short.length>48?short.slice(0,20)+'…'+short.slice(-18):short;
+    a.href=url;
+    label.textContent=`Open HF · ${shown} ↗`;
+    a.title=url;
+    a.style.opacity='1';
+    a.onclick=null;
+  }
+
+  function onPeerSelect(){
+    const sel=$('peer-select');
+    const opt=sel.options[sel.selectedIndex];
+    if(!opt || !opt.value){
+      $('peer-status').textContent='Pick a miner, download, then eval.';
+      $('peer-status').style.color='var(--mist)';
+      $('peer-repo').value='';
+      $('peer-rev').value='';
+      syncPeerHfLink();
+      return;
+    }
+    $('peer-repo').value=opt.value;
+    $('peer-rev').value=opt.dataset.revision||'';
+    const ready=opt.dataset.ready==='1';
+    $('peer-status').textContent=ready
+      ? `READY · ${opt.value}`
+      : `Not cached · official ${opt.dataset.score||'—'} · download required`;
+    $('peer-status').style.color=ready?'var(--lime)':'var(--amber)';
+    syncPeerHfLink();
+  }
+
+  async function loadModels(){
+    modelsCache=await (await fetch('/api/models')).json();
+    const mineSel=$('model-select-mine');
+    const prev=mineSel.value;
+    mineSel.innerHTML='';
+    const mineModels=modelsCache.filter(m=>m.group==='mine' || m.role==='challenger');
+    mineModels.forEach(m=>{
+      const o=document.createElement('option');
+      o.value=m.id;
+      o.textContent=`${m.name} · ${m.status==='ready'?'ready':'download'}`;
+      if(m.id==='pi05-challenger-build') o.selected=true;
+      mineSel.appendChild(o);
+      if(m.role==='challenger' && m.hf_repo){
+        $('me-model').textContent=m.hf_repo.split('/').pop();
+        $('me-repo').textContent=m.hf_repo;
+        $('me-repo').href=m.hf_url||`https://huggingface.co/${m.hf_repo}`;
+      }
+    });
+    if(prev && [...mineSel.options].some(o=>o.value===prev)) mineSel.value=prev;
+  }
+
+  function resolveSelectedModelId(){
+    if(evalSource==='mine') return $('model-select-mine').value;
+    if(evalSource==='king') return 'pi05-king';
+    if(evalSource==='peer'){
+      const raw=($('peer-repo').value||'').trim();
+      // extract user/repo from URL if needed
+      let repo=raw;
+      if(raw.includes('huggingface.co/')){
+        const part=raw.split('huggingface.co/')[1].split('?')[0].replace(/^\/+|\/+$/g,'');
+        const bits=part.split('/');
+        if(bits.length>=2) repo=`${bits[0]}/${bits[1]}`;
+      }
+      if(repo.includes('@')) repo=repo.split('@')[0];
+      const peer=modelsCache.find(m=>m.hf_repo===repo && m.status==='ready' && (m.role==='peer'||m.role==='king'));
+      if(peer) return peer.id;
+      if(kingInfo&&kingInfo.hf_repo===repo&&kingInfo.local_ready) return 'pi05-king';
+      return null;
+    }
+    return null;
+  }
+
+  function renderVerdict(rec){
+    const v=(rec&&rec.verdict)||'pending';
+    $('verdict-banner').className=`verdict ${v}`;
+    $('verdict-confidence').textContent=`${(rec&&rec.confidence)||'—'}`;
+    $('verdict-kicker').textContent=rec&&rec.can_submit?'SUBMIT':'HOLD';
+    $('verdict-headline').textContent=(rec&&rec.headline)||'—';
+    $('verdict-summary').textContent=(rec&&rec.summary)||'';
+    const ul=$('verdict-actions'); ul.innerHTML='';
+    ((rec&&rec.actions)||[]).forEach(a=>{const li=document.createElement('li');li.textContent=a;ul.appendChild(li);});
+  }
+
+  function renderRunDetails(run){
+    $('no-run-selected').classList.add('hidden');
+    $('analysis-detail').classList.remove('hidden');
+    const rec=run.recommendation||{};
+    renderVerdict(rec);
+    $('det-model-name').textContent=run.model_name||'—';
+    $('det-model-source').textContent=run.source||'';
+    $('det-avg-score').textContent=run.avg_score!=null?pct(run.avg_score):(run.status||'…');
+    $('det-mode').textContent=`mode ${run.eval_mode||rec.eval_mode||'—'}`;
+    const delta=run.delta_vs_king??rec.delta_vs_king;
+    $('det-delta').textContent=delta==null?'—':`${delta>=0?'+':''}${(delta*100).toFixed(2)}%`;
+    const req=run.required_to_dethrone??rec.required_to_dethrone;
+    $('det-required').textContent=`bar ${pct(req)}`;
+    $('det-beats').textContent=run.beats_king==null?'—':(run.beats_king?'YES':'NO');
+    $('det-beats').style.color=run.beats_king?'var(--lime)':'var(--rose)';
+    $('det-can-submit').textContent=rec.can_submit?'YES':'NO';
+    $('det-can-submit').style.color=rec.can_submit?'var(--lime)':'var(--amber)';
+    $('comp-run-name').textContent=run.model_name||'This run';
+    $('comp-run-val').textContent=run.avg_score!=null?pct(run.avg_score):'…';
+    $('comp-run-bar').style.width=run.avg_score!=null?`${Math.min(100,run.avg_score*100)}%`:'0%';
+    if(run.king_score!=null){$('king-bar-val').textContent=pct(run.king_score);$('king-bar').style.width=`${Math.min(100,run.king_score*100)}%`;}
+    if(req!=null){$('req-bar-val').textContent=pct(req);$('req-bar').style.width=`${Math.min(100,req*100)}%`;}
+    const tbody=$('suites-body'); tbody.innerHTML='';
+    const suites=run.suite_scores||{};
+    const keys=Object.keys(suites);
+    if(!keys.length) tbody.innerHTML=`<tr><td colspan="4" style="text-align:center;color:var(--mist);padding:16px">No suite metrics yet.</td></tr>`;
+    else keys.forEach(suite=>{
+      const sc=suites[suite]||{}, sr=sc.success_rate, swap=/swap/i.test(suite);
+      const tr=document.createElement('tr'); if(swap) tr.className='swap';
+      tr.innerHTML=`<td class="mono">${suite}</td><td class="num">${sr==null?'—':Math.round(sr*100)+'%'}</td><td class="num">${sc.samples??'—'}</td><td class="num">${swap?'2× weight':(sr!=null&&sr<.4?'weak':'—')}</td>`;
+      tbody.appendChild(tr);
+    });
+    const term=$('terminal-console'); term.innerHTML='';
+    (run.logs||[]).forEach(log=>{const d=document.createElement('div');d.textContent=`› ${log}`;term.appendChild(d);});
+    term.scrollTop=term.scrollHeight;
+  }
+
+  function setRunButtons(running){
+    $('run-btn').disabled=!!running;
+    $('run-btn').textContent=running?'Running…':'Run real eval';
+    $('stop-btn').classList.toggle('hidden', !running);
+    $('stop-btn').disabled=false;
+    $('stop-btn').textContent='Stop';
+  }
+
+  async function stopEvaluation(runId){
+    const id=runId||activeRunId;
+    if(!id){
+      // Fallback: stop everything
+      await fetch('/api/runs/stop-all',{method:'POST'});
+      await loadRuns();
+      return;
+    }
+    $('stop-btn').disabled=true; $('stop-btn').textContent='Stopping…';
+    if($('stop-active-btn')){ $('stop-active-btn').disabled=true; $('stop-active-btn').textContent='…'; }
+    try{
+      const res=await fetch(`/api/runs/${id}/stop`,{method:'POST'});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok){ alert(data.detail||'Stop failed'); }
+    } finally {
+      await loadRuns();
+      if($('stop-active-btn')){ $('stop-active-btn').disabled=false; $('stop-active-btn').textContent='Stop'; }
+    }
+  }
+
+  async function stopAllEvals(){
+    if(!confirm('Stop all running / pending evals and free the GPU?')) return;
+    $('stop-all-btn').disabled=true;
+    try{
+      await fetch('/api/runs/stop-all',{method:'POST'});
+      await loadRuns();
+    } finally {
+      $('stop-all-btn').disabled=false;
+    }
+  }
+
+  async function loadRuns(){
+    const data=await (await fetch('/api/runs')).json();
+    $('runs-count').textContent=`${data.length}`;
+    const list=$('runs-list'); list.innerHTML='';
+    if(!data.length) list.innerHTML=`<div class="muted">No runs yet.</div>`;
+    data.forEach(r=>{
+      const rec=r.recommendation||{};
+      const card=document.createElement('div');
+      card.className=`run${r.id===selectedRunId?' active':''}`;
+      const score=r.avg_score!=null?pct(r.avg_score):r.status;
+      const badge=r.status==='stopped'?'stopped':(rec.can_submit?'SUBMIT':(rec.verdict||r.status||'').replace(/_/g,' '));
+      card.innerHTML=`<div class="row spread"><div class="t">${r.model_name||'model'}</div><button class="btn btn-g" data-del="${r.id}" type="button">✕</button></div><div class="m"><span>${score}</span><span>${r.eval_mode||'—'}</span></div><span class="pill ${vClass(r.status==='stopped'?'failed':rec.verdict)}">${badge}</span>`;
+      card.onclick=e=>{ if(e.target.dataset&&e.target.dataset.del) return; selectedRunId=r.id; renderRunDetails(r); loadRuns(); };
+      const del=card.querySelector('[data-del]'); if(del) del.onclick=e=>{e.stopPropagation(); deleteRun(r.id);};
+      list.appendChild(card);
+    });
+    const active = data.find((r) => r.status === 'running')
+      || data.find((r) => r.status === 'pending');
+    if (active) {
+      activeRunId = active.id;
+      selectedRunId = active.id;
+      setRunButtons(true);
+      $('active-progress-card').classList.remove('hidden');
+      const real = active.eval_mode === 'real' || (active.logs || []).some((l) => /REAL|run_eval|MuJoCo/i.test(l));
+      $('active-title').textContent = real ? 'Real MuJoCo active' : (active.status === 'pending' ? 'Queued…' : 'Eval active');
+      $('active-progress-text').textContent = `${active.progress || 0}%`;
+      $('active-progress-bar').style.width = `${active.progress || 0}%`;
+      renderRunDetails(active);
+      refreshLiveScore(active);
+    } else {
+      activeRunId=null;
+      setRunButtons(false);
+      $('active-progress-card').classList.add('hidden');
+      if(selectedRunId){ const sel=data.find(r=>r.id===selectedRunId); if(sel) renderRunDetails(sel); }
+    }
+  }
+
+  function paintLiveScore(est, meta, above){
+    const scoreEl=$('active-live-score');
+    const metaEl=$('active-live-meta');
+    if(!scoreEl||!metaEl) return;
+    if(est==null){ scoreEl.textContent='…'; metaEl.textContent=meta||'Waiting for first trials…'; return; }
+    scoreEl.textContent=pct(est);
+    scoreEl.style.color = above ? 'var(--lime)' : '#e8a23a';
+    metaEl.textContent=meta||'';
+  }
+
+  async function refreshLiveScore(active){
+    // Prefer live API; fall back to fields written by live_score_watch into the run record
+    try{
+      let liveResp=await fetch('/api/live-score');
+      if(!liveResp.ok) liveResp=await fetch('http://127.0.0.1:5679/api/live-score');
+      const live=await liveResp.json();
+      if(live.detail) throw new Error(live.detail);
+      if(live.estimate_score==null && live.live_rate==null){
+        paintLiveScore(null);
+        return;
+      }
+      const est=live.estimate_score!=null?live.estimate_score:live.live_rate;
+      const need=live.required;
+      const delta=live.delta_vs_required;
+      paintLiveScore(est, [
+        `${live.live_successes||0}/${live.live_trials||0} trials`,
+        `tasks ${live.finished_tasks||0}/${live.total_tasks||160}`,
+        need!=null?`need ${pct(need)} (${delta>=0?'+':''}${(delta*100).toFixed(1)}pp)`:'',
+        'partial · not final'
+      ].filter(Boolean).join(' · '), delta!=null && delta>=0);
+      if(active && active.status==='running'){ active.avg_score=est; active.live_score=est; }
+      return;
+    }catch(_e){ /* endpoint may be old process */ }
+    const est=active && (active.live_score!=null?active.live_score:active.avg_score);
+    const meta=active && active.live_meta;
+    const above=active && active.live_above_bar;
+    paintLiveScore(est, meta||(est!=null?'partial · not final':null), !!above);
+  }
+
+  async function triggerEvaluation(){
+    let modelId=resolveSelectedModelId();
+    if(evalSource==='king'){
+      const kingModel=modelsCache.find(m=>m.id==='pi05-king');
+      if(!kingModel || kingModel.status!=='ready'){
+        alert('King weights not downloaded yet. Click Download under Live king first.');
+        return;
+      }
+      modelId='pi05-king';
+    }
+    if(evalSource==='peer' && !modelId){
+      alert('Peer model not cached yet. Click “Download miner weights” first, wait until READY, then Run.');
+      return;
+    }
+    if(!modelId){ alert('No model selected'); return; }
+    const res=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model_id:modelId})});
+    if(!res.ok){ const err=await res.json().catch(()=>({})); alert(err.detail||'Failed'); return; }
+    const run=await res.json(); selectedRunId=run.id; activeRunId=run.id; await loadRuns();
+  }
+  async function compareMyModel(){
+    setSource('mine');
+    $('compare-btn').disabled=true; $('compare-btn').textContent='…';
+    try{
+      const res=await fetch('/api/compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenger_id:'pi05-challenger-build',include_king_local_eval:false})});
+      const data=await res.json();
+      if(!res.ok){ alert(data.detail||'Compare failed'); return; }
+      if(data.queued_runs&&data.queued_runs[0]){ selectedRunId=data.queued_runs[0].id; activeRunId=data.queued_runs[0].id; }
+      $('king-note').textContent=data.note||'';
+      await loadKing(); await loadModels(); await loadHarness(); await loadRuns();
+    } finally { $('compare-btn').disabled=false; $('compare-btn').textContent='Challenge'; }
+  }
+  async function downloadKing(){
+    $('download-king-btn').disabled=true; $('download-king-btn').textContent='…';
+    const res=await fetch('/api/king/download',{method:'POST'}); const data=await res.json();
+    $('king-note').textContent=data.message||JSON.stringify(data);
+    const t=setInterval(async()=>{ await loadKing(); await loadModels(); await loadLeaderboard(); if(kingInfo&&kingInfo.local_ready){ clearInterval(t); $('download-king-btn').disabled=false; $('download-king-btn').textContent='Download'; } },4000);
+  }
+  async function downloadPeer(){
+    const raw=($('peer-repo').value||'').trim();
+    const revision=($('peer-rev').value||'').trim()||null;
+    if(!raw){ alert('Paste an HF link or select a miner'); return; }
+    const sel=$('peer-select');
+    // match by repo fragment
+    let opt=null;
+    for(const o of sel.options){
+      if(!o.value) continue;
+      if(raw.includes(o.value) || o.value===raw){ opt=o; break; }
+    }
+    $('download-peer-btn').disabled=true; $('download-peer-btn').textContent='Downloading…';
+    $('peer-status').textContent=`Downloading ${raw}…`;
+    $('peer-status').style.color='var(--amber)';
+    try{
+      const body={
+        hf_repo: raw,
+        hf_url: raw.includes('http')?raw:null,
+        revision,
+        display_name: opt?opt.dataset.display:null,
+        official_score: opt&&opt.dataset.score!==''?Number(opt.dataset.score):null,
+        role: 'peer',
+      };
+      const res=await fetch('/api/miners/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const data=await res.json();
+      if(!res.ok){ alert(data.detail||'Download failed'); return; }
+      const targetRepo=data.hf_repo||raw;
+      if(data.status==='ready'){
+        $('peer-status').textContent=`READY · ${targetRepo}`;
+        $('peer-status').style.color='var(--lime)';
+        await loadModels(); await loadLeaderboard(); await loadKing();
+        return;
+      }
+      const t=setInterval(async()=>{
+        await loadModels(); await loadLeaderboard(); await loadKing();
+        const ready=modelsCache.some(m=>m.hf_repo===targetRepo && m.status==='ready')
+          || (kingInfo&&kingInfo.hf_repo===targetRepo&&kingInfo.local_ready);
+        if(ready){
+          clearInterval(t);
+          $('peer-status').textContent=`READY · ${targetRepo}`;
+          $('peer-status').style.color='var(--lime)';
+          $('download-peer-btn').disabled=false;
+          $('download-peer-btn').textContent='Download';
+          onPeerSelect();
+        }
+      },5000);
+    } finally {
+      $('download-peer-btn').disabled=false;
+      $('download-peer-btn').textContent='Download';
+    }
+  }
+  async function deleteRun(id){
+    if(!confirm('Delete run?')) return;
+    await fetch(`/api/runs/${id}`,{method:'DELETE'});
+    if(selectedRunId===id){ selectedRunId=null; $('analysis-detail').classList.add('hidden'); $('no-run-selected').classList.remove('hidden'); }
+    await loadRuns();
+  }
+
+  document.querySelectorAll('.src-btn').forEach(b=>b.onclick=()=>setSource(b.dataset.src));
+  $('peer-select').onchange=onPeerSelect;
+  $('peer-repo').oninput=syncPeerHfLink;
+  $('peer-rev').oninput=syncPeerHfLink;
+  $('run-btn').onclick=triggerEvaluation;
+  $('stop-btn').onclick=()=>stopEvaluation();
+  $('stop-active-btn').onclick=()=>stopEvaluation();
+  $('stop-all-btn').onclick=stopAllEvals;
+  $('compare-btn').onclick=compareMyModel;
+  $('hero-compare-btn').onclick=compareMyModel;
+  $('fetch-king-btn').onclick=async()=>{ await fetch('/api/king/fetch',{method:'POST'}); await loadKing(); await loadModels(); await loadLeaderboard(); await loadHarness(); };
+  $('download-king-btn').onclick=downloadKing;
+  $('download-peer-btn').onclick=downloadPeer;
+  $('refresh-peers-btn').onclick=async()=>{ await loadLeaderboard(); await loadModels(); };
+
+  (async()=>{
+    const el=$('my-repo-status');
+    try{
+      const res=await fetch('https://huggingface.co/api/models/joseneto023dev/pi05-6YM1X5xNCoQZ');
+      if(res.ok){ el.textContent='HF LIVE'; el.className='chip ok'; }
+      else { el.textContent='HF MISSING — push needed'; el.className='chip warn'; }
+    }catch{ el.textContent='HF CHECK FAIL'; el.className='chip bad'; }
+  })();
+
+  setSource('mine');
+  loadHarness(); loadKing(); loadModels(); loadLeaderboard(); loadRuns();
+  setInterval(()=>{ if(activeRunId) loadRuns(); },1200);
+  setInterval(loadKing,30000);
+  setInterval(loadHarness,15000);
+  setInterval(loadLeaderboard,60000);
+</script>
+</body>
+</html>

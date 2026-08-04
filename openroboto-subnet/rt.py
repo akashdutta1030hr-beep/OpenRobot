@@ -75,7 +75,7 @@ def _read_wallet_password(config, prompt: str = "Enter wallet password: ", max_r
         if result["password"]:
             try:
                 test_wallet = get_wallet(config.coldkey, config.hotkey, config.wallet_path,
-                                         password=password)
+                                         password=result["password"])
                 logger.info(f"✅ Wallet password verified")
                 return result["password"]
             except Exception as e:

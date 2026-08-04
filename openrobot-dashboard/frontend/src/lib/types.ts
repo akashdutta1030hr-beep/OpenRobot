@@ -114,4 +114,18 @@ export type DashboardPayload = {
       score?: { mean?: number };
     };
   };
+  my_miner?: {
+    hotkey_ss58: string;
+    hotkey_tail: string;
+    hf_user: string;
+    hf_username_fullname?: string;
+    hf_user_valid?: boolean;
+    hf_repo_id: string;
+    hf_repo_url: string;
+    legacy_wrong_repo?: string;
+    protocol_ok?: boolean;
+    model_name: string;
+    local_model_dir?: string;
+    notes?: string[];
+  } | null;
 };
