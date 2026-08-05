@@ -31,15 +31,53 @@ def latest_challenger_run() -> Path | None:
         "pi05-challenger-v2_libero_pro_*",
         "pi05-challenger-v3_libero_pro_*",
         "pi05-challenger-v4_libero_pro_*",
+        "pi05-challenger-v5_libero_pro_*",
         "step_*_libero_pro_*",
         "epoch_*_libero_pro_*",
         "my-model-*_libero_pro_*",
+        "Fine_Tune_v4*_libero_pro_*",
     )
     cands: list[Path] = []
     for pat in patterns:
         cands.extend(RUNS_ROOT.glob(pat))
-    cands = sorted(cands, key=lambda p: p.stat().st_mtime, reverse=True)
-    return cands[0] if cands else None
+    if not cands:
+        return None
+
+    def _freshness(p: Path) -> float:
+        # Prefer dirs with recent activity (logs or results mtime).
+        newest = p.stat().st_mtime
+        for sub in ("logs", "results"):
+            d = p / sub
+            if not d.is_dir():
+                continue
+            try:
+                for child in d.iterdir():
+                    try:
+                        newest = max(newest, child.stat().st_mtime)
+                    except OSError:
+                        pass
+            except OSError:
+                pass
+        return newest
+
+    def _is_in_progress(p: Path) -> bool:
+        results = p / "results"
+        n = 0
+        if results.is_dir():
+            try:
+                n = sum(1 for f in results.glob("*.json"))
+            except OSError:
+                n = 0
+        # Incomplete AND touched in the last 3 minutes counts as live.
+        # Stale unfinished runs (e.g. killed mid-eval) must not masquerade as live.
+        if n < 160 and (_freshness(p) > time.time() - 180):
+            return True
+        return False
+
+    # Prefer currently-running / incomplete evals over old finished ones.
+    live = [p for p in cands if _is_in_progress(p)]
+    pool = live or cands
+    return max(pool, key=_freshness)
 
 
 def env_of(suite: str) -> str:

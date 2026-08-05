@@ -15,13 +15,18 @@
 
 set -u
 
-CKPT_DIR="/root/OpenRobot/tmp/robot_train_real_v1"
-FINAL_DIR="/root/OpenRobot/tmp/pi05-challenger-v3"
-EVALUATED_FILE="/root/OpenRobot/tmp/auto_eval_real_v1_evaluated.txt"
-BEST_FILE="/root/OpenRobot/tmp/best_checkpoint_real_v1.json"
+CKPT_DIR="${CKPT_DIR:-/root/OpenRobot/tmp/robot_train_real_v1}"
+FINAL_DIR="${FINAL_DIR:-/root/OpenRobot/tmp/pi05-challenger-v3}"
+EVALUATED_FILE="${EVALUATED_FILE:-/root/OpenRobot/tmp/auto_eval_real_v1_evaluated.txt}"
+BEST_FILE="${BEST_FILE:-/root/OpenRobot/tmp/best_checkpoint_real_v1.json}"
 LOG_DIR="/root/OpenRobot/logs"
 WATCHER_LOG="$LOG_DIR/auto_eval_real_v1_watcher.log"
 PY="/root/OpenRobot/local-venv/bin/python3"
+
+# Eval knobs (overridable via PM2 env)
+WORKERS_PER_GPU="${REAL_EVAL_WORKERS_PER_GPU:-10}"
+MAX_BATCH="${REAL_EVAL_MAX_BATCH:-1}"
+TORCH_COMPILE="${REAL_EVAL_TORCH_COMPILE:-1}"
 
 mkdir -p "$LOG_DIR"
 touch "$EVALUATED_FILE"
@@ -75,14 +80,15 @@ eval_one() {
 
   (
     cd /root/OpenRobot/openrobot-local-tester
+    REAL_EVAL_TORCH_COMPILE="$TORCH_COMPILE" \
     "$PY" real_eval_runner.py \
       --model "$ckpt_dir" \
       --benchmark libero_pro_custom_1 \
       --num-trials 10 \
       --gpus 0 \
-      --workers-per-gpu 10 \
+      --workers-per-gpu "$WORKERS_PER_GPU" \
       --server-impl batched \
-      --max-batch 1 \
+      --max-batch "$MAX_BATCH" \
       --save-videos 0 \
       --results-json "$results_json"
   ) > "$eval_log" 2>&1
@@ -105,6 +111,7 @@ eval_one() {
 }
 
 log "Auto-eval-gating watcher started. Watching $CKPT_DIR and $FINAL_DIR ..."
+log "Eval knobs: workers/gpu=$WORKERS_PER_GPU max_batch=$MAX_BATCH torch_compile=$TORCH_COMPILE"
 log "NOTE: this machine has a single GPU, so ALL evals (intermediate + final) are"
 log "gated behind the trainer process having exited — running an eval server"
 log "alongside an active training step will OOM both (verified the hard way)."

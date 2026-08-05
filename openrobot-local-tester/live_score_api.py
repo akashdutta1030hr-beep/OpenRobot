@@ -19,7 +19,10 @@ DB = Path(__file__).resolve().parent / "tester_runs.json"
 def live():
     root = None
     if DB.exists():
-        db = json.loads(DB.read_text())
+        try:
+            db = json.loads(DB.read_text() or "{}")
+        except Exception:
+            db = {}
         for r in db.get("runs") or []:
             if r.get("status") != "running":
                 continue
@@ -28,8 +31,12 @@ def live():
                 if m:
                     root = Path(m.group(1))
                     break
+            if root is not None:
+                break
     if root is None:
         root = latest_challenger_run()
+    if root is None or not Path(root).is_dir():
+        return {"run_dir": None, "finished_tasks": 0, "total_tasks": 160, "estimate_score": None}
     stats = collect_live(root)
     king = load_king()
     need = king + 0.02

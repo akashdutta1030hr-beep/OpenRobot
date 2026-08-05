@@ -7,6 +7,16 @@ ROOT="/root/OpenRobot"
 SUBNET="${ROOT}/openroboto-subnet"
 ENV_FILE="${ROOT}/submit.env"
 
+# Preserve CLI / pre-exported overrides so `FORCE_SUBMIT=1 ./submit.sh` wins
+# over whatever is stored in submit.env.
+_CLI_FORCE_SUBMIT="${FORCE_SUBMIT-}"
+_CLI_SKIP_EVAL_GATE="${SKIP_EVAL_GATE-}"
+_CLI_MODEL_DIR="${MODEL_DIR-}"
+_CLI_HOTKEY_SS58="${HOTKEY_SS58-}"
+_CLI_COLDKEY="${COLDKEY-}"
+_CLI_HOTKEY_NAME="${HOTKEY_NAME-}"
+_CLI_HF_USER="${HF_USER-}"
+
 # Load env file if present (simple KEY=value lines)
 if [[ -f "${ENV_FILE}" ]]; then
   set -a
@@ -15,16 +25,25 @@ if [[ -f "${ENV_FILE}" ]]; then
   set +a
 fi
 
-# Final trained challenger (VALOR0316 king base, 6000 epochs) + new miner identity
-MODEL_DIR="${MODEL_DIR:-${ROOT}/tmp/pi05-challenger-v2}"
+# Restore CLI overrides (empty string means "was unset" — keep file/default)
+[[ -n "${_CLI_FORCE_SUBMIT}" ]] && FORCE_SUBMIT="${_CLI_FORCE_SUBMIT}"
+[[ -n "${_CLI_SKIP_EVAL_GATE}" ]] && SKIP_EVAL_GATE="${_CLI_SKIP_EVAL_GATE}"
+[[ -n "${_CLI_MODEL_DIR}" ]] && MODEL_DIR="${_CLI_MODEL_DIR}"
+[[ -n "${_CLI_HOTKEY_SS58}" ]] && HOTKEY_SS58="${_CLI_HOTKEY_SS58}"
+[[ -n "${_CLI_COLDKEY}" ]] && COLDKEY="${_CLI_COLDKEY}"
+[[ -n "${_CLI_HOTKEY_NAME}" ]] && HOTKEY_NAME="${_CLI_HOTKEY_NAME}"
+[[ -n "${_CLI_HF_USER}" ]] && HF_USER="${_CLI_HF_USER}"
+
+# Final trained challenger (Fine_Tune_v4) + miner identity (ai / aiu21)
+MODEL_DIR="${MODEL_DIR:-${ROOT}/tmp/pi05-challenger-v4}"
 ROUND="${ROUND:-1}"
 MINER_CONFIG="${MINER_CONFIG:-${ROOT}/miner.yaml}"
 FORCE_SUBMIT="${FORCE_SUBMIT:-0}"
 SKIP_EVAL_GATE="${SKIP_EVAL_GATE:-0}"
 HF_USER="${HF_USER:-joseneto023dev}"
-HOTKEY_SS58="${HOTKEY_SS58:-5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2}"
-COLDKEY="${COLDKEY:-tiger}"
-HOTKEY_NAME="${HOTKEY_NAME:-t_1}"
+HOTKEY_SS58="${HOTKEY_SS58:-5E9dGEA9i2382kocUdCfxReCXAajzdzHKdW7aAxJBYQz5qqu}"
+COLDKEY="${COLDKEY:-ai}"
+HOTKEY_NAME="${HOTKEY_NAME:-aiu21}"
 STATE_DIR="${SUBNET}/state"
 PYTHON_LOCAL="${ROOT}/local-venv/bin/python3"
 PYTHON_SUBNET="${SUBNET}/.venv/bin/python3"

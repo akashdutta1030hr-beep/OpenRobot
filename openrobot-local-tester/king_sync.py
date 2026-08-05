@@ -23,7 +23,7 @@ PEER_CACHE_ROOT = os.path.join(CACHE_ROOT, "peer_models")
 CHALLENGER_DIR = "/root/OpenRobot/tmp/pi05-challenger-build"
 BASE_DIR = "/root/OpenRobot/cache/pi05_base_pytorch"
 CHAMPION_MARGIN = 0.02
-MY_HOTKEY_TAIL = "A4X878g2F2T2"
+MY_HOTKEY_TAIL = "aAxJBYQz5qqu"
 
 
 def _http_json(url: str, timeout: int = 30) -> dict[str, Any]:
@@ -459,11 +459,10 @@ def ensure_challenger_metrics() -> None:
 
 def discover_models() -> list[dict[str, Any]]:
     ensure_challenger_metrics()
+    # Use cached king only — a live network fetch here blocks /api/models for
+    # tens of seconds and freezes the Local Challenger dropdown. /api/king
+    # already refreshes the live king on its own poll.
     king = load_cached_king()
-    try:
-        king = fetch_live_king()
-    except Exception:
-        pass
 
     models: list[dict[str, Any]] = []
 
@@ -506,7 +505,7 @@ def discover_models() -> list[dict[str, Any]]:
                     my_meta = json.load(f)
             except Exception:
                 my_meta = {}
-        hf_repo = my_meta.get("hf_repo_id") or "akashdutta1030/pi05-A4X878g2F2T2"
+        hf_repo = my_meta.get("hf_repo_id") or "joseneto023dev/pi05-aAxJBYQz5qqu"
         model_name = my_meta.get("model_name") or hf_repo.split("/")[-1]
         models.append({
             "id": "pi05-challenger-build",
@@ -518,7 +517,7 @@ def discover_models() -> list[dict[str, Any]]:
             "group": "mine",
             "hf_repo": hf_repo,
             "hf_url": my_meta.get("hf_repo_url") or f"https://huggingface.co/{hf_repo}",
-            "hotkey_tail": my_meta.get("hotkey_tail") or "A4X878g2F2T2",
+            "hotkey_tail": my_meta.get("hotkey_tail") or "aAxJBYQz5qqu",
             "local_ready": True,
         })
 
@@ -546,13 +545,17 @@ def discover_models() -> list[dict[str, Any]]:
         })
 
     # Extra fine-tune dirs (old hand-rolled trainer, its v4 continuation, and
-    # the real-pipeline trainer)
+    # the real-pipeline trainer). Display names must match what the user sees
+    # in the Local Challenger dropdown.
     for output_dir, label in (
         ("/root/OpenRobot/tmp/robot_train_vla_miner", "My Fine-tune"),
-        ("/root/OpenRobot/tmp/robot_train_vla_miner_v4", "Fine-tune v4 (weak-suite focus)"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v2", "My Fine-tune v2"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v4", "Fine_Tune_v4"),
         ("/root/OpenRobot/tmp/robot_train_real_v1", "Real-pipeline FT"),
+        ("/root/OpenRobot/tmp/robot_train_real_v2", "Real_FT_v2 (weak-suite)"),
     ):
-        os.makedirs(output_dir, exist_ok=True)
+        if not os.path.isdir(output_dir):
+            continue
         for item in sorted(os.listdir(output_dir)):
             item_path = os.path.join(output_dir, item)
             if os.path.isdir(item_path) and _model_dir_ready(item_path):
@@ -567,12 +570,12 @@ def discover_models() -> list[dict[str, Any]]:
                     "local_ready": True,
                 })
 
-    # Named challenger builds (v2 hand-rolled, v3 real-pipeline, v4 old-method
-    # continuation targeting weak suites)
+    # Named challenger builds (v2 hand-rolled, v3 real-pipeline, v4 weak-suite)
     for build_id, build_name in (
         ("pi05-challenger-v2", "My Challenger v2 (hand-rolled)"),
         ("pi05-challenger-v3", "My Challenger v3 (real-pipeline)"),
-        ("pi05-challenger-v4", "My Challenger v4 (weak-suite focus)"),
+        ("pi05-challenger-v4", "Fine_Tune_v4"),
+        ("pi05-challenger-v5", "Real_FT_v2 (weak-suite)"),
     ):
         build_dir = f"/root/OpenRobot/tmp/{build_id}"
         if os.path.isdir(build_dir) and _model_dir_ready(build_dir):

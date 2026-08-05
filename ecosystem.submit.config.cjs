@@ -29,14 +29,14 @@ module.exports = {
       env: {
         PYTHONUNBUFFERED: "1",
         HF_HUB_DISABLE_PROGRESS_BARS: "1",
-        MODEL_DIR: "/root/OpenRobot/tmp/pi05-challenger-v2",
+        MODEL_DIR: "/root/OpenRobot/tmp/pi05-challenger-v4",
         ROUND: "1",
         MINER_CONFIG: "/root/OpenRobot/miner.yaml",
         HF_USER: "joseneto023dev",
         HF_TOKEN: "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",
-        HOTKEY_SS58: "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2",
-        COLDKEY: "tiger",
-        HOTKEY_NAME: "t_1",
+        HOTKEY_SS58: "5E9dGEA9i2382kocUdCfxReCXAajzdzHKdW7aAxJBYQz5qqu",
+        COLDKEY: "ai",
+        HOTKEY_NAME: "aiu21",
         FORCE_SUBMIT: "1",
         SKIP_EVAL_GATE: "0",
         // WALLET_PASSWORD: set in submit.env if wallet is encrypted

@@ -233,6 +233,12 @@
             </div>
           </div>
           <div class="progress"><div id="active-progress-bar"></div></div>
+          <div class="stats" style="margin-top:10px" id="live-score-stats">
+            <div class="stat lime"><label>Live score</label><strong id="live-score-val">—</strong></div>
+            <div class="stat amber"><label>Δ king</label><strong id="live-delta-val">—</strong></div>
+            <div class="stat"><label>Trials</label><strong id="live-trials-val" style="font-size:.9rem">—</strong></div>
+          </div>
+          <p class="muted mono" id="live-score-meta" style="margin:8px 0 0;font-size:.68rem">Waiting for trials…</p>
         </section>
 
         <section class="card empty" id="no-run-selected">
@@ -434,12 +440,20 @@
     const prev=mineSel.value;
     mineSel.innerHTML='';
     const mineModels=modelsCache.filter(m=>m.group==='mine' || m.role==='challenger');
+    // Prefer newest Fine_Tune_v4 checkpoint at the top of the list
+    mineModels.sort((a,b)=>{
+      const av=/Fine_Tune_v4/i.test(a.name)?0:1;
+      const bv=/Fine_Tune_v4/i.test(b.name)?0:1;
+      if(av!==bv) return av-bv;
+      return String(b.name).localeCompare(String(a.name));
+    });
+    let preferred=null;
     mineModels.forEach(m=>{
       const o=document.createElement('option');
       o.value=m.id;
       o.textContent=`${m.name} · ${m.status==='ready'?'ready':'download'}`;
-      if(m.id==='pi05-challenger-build') o.selected=true;
       mineSel.appendChild(o);
+      if(/Fine_Tune_v4/i.test(m.name) && !preferred) preferred=m.id;
       if(m.role==='challenger' && m.hf_repo){
         $('me-model').textContent=m.hf_repo.split('/').pop();
         $('me-repo').textContent=m.hf_repo;
@@ -447,6 +461,82 @@
       }
     });
     if(prev && [...mineSel.options].some(o=>o.value===prev)) mineSel.value=prev;
+    else if(preferred) mineSel.value=preferred;
+    else if([...mineSel.options].some(o=>o.value==='pi05-challenger-build')) mineSel.value='pi05-challenger-build';
+  }
+
+  async function fetchLiveScore(){
+    // Prefer companion API (non-blocking) then fall back to main server.
+    let data=null;
+    try{
+      const ctrl=new AbortController();
+      const t=setTimeout(()=>ctrl.abort(),1200);
+      const res=await fetch('http://127.0.0.1:5679/api/live-score',{signal:ctrl.signal});
+      clearTimeout(t);
+      if(res.ok) data=await res.json();
+    }catch(_){}
+    if(!data){
+      try{
+        const res=await fetch('/api/live-score');
+        if(res.ok) data=await res.json();
+      }catch(_){}
+    }
+    return data;
+  }
+
+  function applyLiveScore(data, run){
+    if(!data) return;
+    const est=data.estimate_score;
+    const finished=data.finished_tasks||0;
+    const total=data.total_tasks||160;
+    const trials=`${data.live_successes||0}/${data.live_trials||0}`;
+    const live=finished<total || (data.in_progress_tasks||0)>0;
+    if(live || (run && run.status==='running')){
+      $('active-progress-card').classList.remove('hidden');
+      const runName=(run&&run.model_name)||'Fine_Tune_v4';
+      $('active-title').textContent=`Live · ${runName}`;
+      const pctDone=Math.min(99, Math.round((finished/total)*100));
+      $('active-progress-text').textContent=`${pctDone}% · ${finished}/${total} tasks`;
+      $('active-progress-bar').style.width=`${pctDone}%`;
+    }
+    if(est!=null){
+      $('live-score-val').textContent=pct(est);
+      const d=data.delta_vs_king;
+      $('live-delta-val').textContent=d==null?'—':`${d>=0?'+':''}${(d*100).toFixed(2)}%`;
+      $('live-delta-val').style.color=(d!=null&&d>=0)?'var(--lime)':'var(--rose)';
+      $('live-trials-val').textContent=trials;
+      $('live-score-meta').textContent=
+        `${(data.run_dir||'').split('/').pop()||'eval'} · need ${pct(data.required)} · `+
+        `${data.above_bar?'ABOVE bar':'below bar'} · partial`;
+      // Mirror into detail panel if this is the selected/active run
+      if(!run || run.status==='running' || run.id===selectedRunId){
+        $('det-avg-score').textContent=pct(est);
+        $('det-mode').textContent=`LIVE · ${finished}/${total} tasks`;
+        $('comp-run-val').textContent=pct(est);
+        $('comp-run-bar').style.width=`${Math.min(100,est*100)}%`;
+        if(run){
+          $('det-model-name').textContent=run.model_name||'Fine_Tune_v4';
+          $('comp-run-name').textContent=run.model_name||'Fine_Tune_v4';
+        }
+        const d=data.delta_vs_king;
+        if(d!=null) $('det-delta').textContent=`${d>=0?'+':''}${(d*100).toFixed(2)}%`;
+        const tbody=$('suites-body');
+        const means=data.suite_means||data.env_means||{};
+        const keys=Object.keys(means);
+        if(keys.length){
+          tbody.innerHTML='';
+          keys.forEach(suite=>{
+            const sr=means[suite];
+            const swap=/swap/i.test(suite);
+            const tr=document.createElement('tr'); if(swap) tr.className='swap';
+            tr.innerHTML=`<td class="mono">${suite}</td><td class="num">${sr==null?'—':Math.round(sr*100)+'%'}</td><td class="num">live</td><td class="num">${swap?'2× weight':(sr!=null&&sr<.4?'weak':'—')}</td>`;
+            tbody.appendChild(tr);
+          });
+          $('no-run-selected').classList.add('hidden');
+          $('analysis-detail').classList.remove('hidden');
+        }
+      }
+    }
   }
 
   function resolveSelectedModelId(){
@@ -580,17 +670,43 @@
       selectedRunId = active.id;
       setRunButtons(true);
       $('active-progress-card').classList.remove('hidden');
-      const real = active.eval_mode === 'real' || (active.logs || []).some((l) => /REAL|run_eval|MuJoCo/i.test(l));
-      $('active-title').textContent = real ? 'Real MuJoCo active' : (active.status === 'pending' ? 'Queued…' : 'Eval active');
-      $('active-progress-text').textContent = `${active.progress || 0}%`;
-      $('active-progress-bar').style.width = `${active.progress || 0}%`;
+      const real = active.eval_mode === 'real' || (active.logs || []).some((l) => /REAL|run_eval|MuJoCo|Live external/i.test(l));
+      $('active-title').textContent = real
+        ? `Live · ${active.model_name||'Fine_Tune_v4'}`
+        : (active.status === 'pending' ? 'Queued…' : 'Eval active');
+      const livePct = active.live_finished_tasks!=null
+        ? Math.min(99, Math.round((active.live_finished_tasks/160)*100))
+        : (active.progress || 0);
+      $('active-progress-text').textContent = active.live_meta
+        ? `${livePct}% · ${active.live_meta}`
+        : `${active.progress || 0}%`;
+      $('active-progress-bar').style.width = `${livePct || active.progress || 0}%`;
+      if(active.live_score!=null || active.avg_score!=null){
+        const sc=active.live_score??active.avg_score;
+        $('live-score-val').textContent=pct(sc);
+      }
+      if(active.live_successes!=null){
+        $('live-trials-val').textContent=`${active.live_successes}/${active.live_trials||0}`;
+      }
+      if(active.live_meta) $('live-score-meta').textContent=active.live_meta;
       renderRunDetails(active);
     } else {
       activeRunId=null;
       setRunButtons(false);
-      $('active-progress-card').classList.add('hidden');
+      // Keep the live card visible if companion API still sees an in-progress eval
       if(selectedRunId){ const sel=data.find(r=>r.id===selectedRunId); if(sel) renderRunDetails(sel); }
     }
+    // Always refresh live partial score (works for dashboard + auto_eval_v4)
+    try{
+      const live=await fetchLiveScore();
+      applyLiveScore(live, active||data.find(r=>r.id===selectedRunId)||null);
+      if(!active && live && ((live.finished_tasks||0)<(live.total_tasks||160) || (live.in_progress_tasks||0)>0)){
+        $('active-progress-card').classList.remove('hidden');
+      } else if(!active && !(live && (live.in_progress_tasks||0)>0) && (live && (live.finished_tasks||0)>=(live.total_tasks||160))){
+        // finished external eval — leave history card, hide progress if nothing running
+        // (keep card if we just showed a live score this tick with in-progress)
+      }
+    }catch(_){}
   }
 
   async function triggerEvaluation(){
@@ -714,7 +830,8 @@
 
   setSource('mine');
   loadHarness(); loadKing(); loadModels(); loadLeaderboard(); loadRuns();
-  setInterval(()=>{ if(activeRunId) loadRuns(); },1200);
+  setInterval(()=>{ loadRuns(); },1500);
+  setInterval(loadModels,20000);
   setInterval(loadKing,30000);
   setInterval(loadHarness,15000);
   setInterval(loadLeaderboard,60000);
