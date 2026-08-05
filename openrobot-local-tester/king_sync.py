@@ -23,7 +23,7 @@ PEER_CACHE_ROOT = os.path.join(CACHE_ROOT, "peer_models")
 CHALLENGER_DIR = "/root/OpenRobot/tmp/pi05-challenger-build"
 BASE_DIR = "/root/OpenRobot/cache/pi05_base_pytorch"
 CHAMPION_MARGIN = 0.02
-MY_HOTKEY_TAIL = "6YM1X5xNCoQZ"
+MY_HOTKEY_TAIL = "A4X878g2F2T2"
 
 
 def _http_json(url: str, timeout: int = 30) -> dict[str, Any]:
@@ -506,7 +506,7 @@ def discover_models() -> list[dict[str, Any]]:
                     my_meta = json.load(f)
             except Exception:
                 my_meta = {}
-        hf_repo = my_meta.get("hf_repo_id") or "joseneto023dev/pi05-6YM1X5xNCoQZ"
+        hf_repo = my_meta.get("hf_repo_id") or "joseneto023dev/pi05-A4X878g2F2T2"
         model_name = my_meta.get("model_name") or hf_repo.split("/")[-1]
         models.append({
             "id": "pi05-challenger-build",
@@ -518,7 +518,7 @@ def discover_models() -> list[dict[str, Any]]:
             "group": "mine",
             "hf_repo": hf_repo,
             "hf_url": my_meta.get("hf_repo_url") or f"https://huggingface.co/{hf_repo}",
-            "hotkey_tail": my_meta.get("hotkey_tail") or "6YM1X5xNCoQZ",
+            "hotkey_tail": my_meta.get("hotkey_tail") or "A4X878g2F2T2",
             "local_ready": True,
         })
 

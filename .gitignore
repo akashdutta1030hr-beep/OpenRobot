@@ -1,6 +1,5 @@
 # Python
 .venv/
-local-venv/
 __pycache__/
 *.pyc
 *.pyo
@@ -21,18 +20,16 @@ validator.yaml
 **/logs/
 **/cache/
 *.log
-
-# Large local artifacts (not for git)
 tmp/
+local-venv/
 openroboto-evaluation/
-
-# Local tester runtime
+openrobot-local-tester/.eval.lock
 openrobot-local-tester/tester_runs.json
 openrobot-local-tester/tester_runs.json.lock
 openrobot-local-tester/live_score.log
-openrobot-local-tester/.eval.lock
 
 # OS / IDE
 .DS_Store
 .idea/
 .vscode/
+

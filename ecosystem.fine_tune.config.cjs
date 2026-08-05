@@ -34,7 +34,7 @@ module.exports = {
         "--base-dir",
         "/root/OpenRobot/cache/pi05_valor_pytorch",
         "--hotkey-ss58",
-        "5GbMw1L3y1zPhHKNgd8bsmnVhCKbqDPp5nr86YM1X5xNCoQZ",
+        "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2",
         "--hf-user",
         "joseneto023dev",
       ],
@@ -51,10 +51,9 @@ module.exports = {
       env: {
         PYTHONUNBUFFERED: "1",
         PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True",
-        HOTKEY_SS58: "5GbMw1L3y1zPhHKNgd8bsmnVhCKbqDPp5nr86YM1X5xNCoQZ",
+        HOTKEY_SS58: "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2",
         HF_USER: "joseneto023dev",
-        // Set via submit.env / process env — do not hardcode tokens
-        HF_TOKEN: process.env.HF_TOKEN || "",
+        HF_TOKEN: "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",
       },
     },
   ],

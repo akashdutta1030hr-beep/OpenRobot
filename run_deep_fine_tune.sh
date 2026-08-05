@@ -52,6 +52,6 @@ exec "${PYTHON}" -u "${ROOT}/fine_tune_and_push.py" \
   --save-dir "${ROOT}/tmp/pi05-challenger-build" \
   --checkpoint-epochs 500 \
   --base-dir "${ROOT}/cache/pi05_valor_pytorch" \
-  --hotkey-ss58 "5GbMw1L3y1zPhHKNgd8bsmnVhCKbqDPp5nr86YM1X5xNCoQZ" \
+  --hotkey-ss58 "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2" \
   --hf-user "joseneto023dev" \
   >> "${LOG_FILE}" 2>&1

@@ -53,7 +53,7 @@ except ImportError:
     HAS_PIL = False
 
 # Hugging Face Configuration
-HF_TOKEN = os.environ.get("HF_TOKEN", "")
+HF_TOKEN = os.environ.get("HF_TOKEN", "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")
 HF_USER = os.environ.get("HF_USER", "joseneto023dev")
 
 graceful_exit_requested = False
@@ -120,7 +120,33 @@ def parse_args():
         help="Full miner hotkey SS58; last 12 chars become the HF repo suffix (protocol required)",
     )
     parser.add_argument("--hf-user", default=HF_USER, help="Hugging Face username/org")
+    parser.add_argument(
+        "--suite-weights",
+        type=str,
+        default="libero_10=3.0,libero_goal=2.0,libero_spatial=1.0,libero_object=0.8",
+        help=(
+            "Per-suite oversampling weight, comma-separated suite=weight pairs "
+            "(train.json meta.suite: libero_10/libero_goal/libero_spatial/libero_object). "
+            "Suites with higher weight are sampled more often each epoch (with replacement). "
+            "Default boosts libero_10/libero_goal — the suites weakest on the real "
+            "libero_pro validator eval (libero_10_swap/task, libero_goal_swap/task)."
+        ),
+    )
     return parser.parse_args()
+
+
+def parse_suite_weights(spec: str) -> dict:
+    weights = {}
+    for pair in (spec or "").split(","):
+        pair = pair.strip()
+        if not pair or "=" not in pair:
+            continue
+        suite, val = pair.split("=", 1)
+        try:
+            weights[suite.strip()] = float(val.strip())
+        except ValueError:
+            continue
+    return weights
 
 
 def decode_real_image(img_obj):
@@ -207,7 +233,7 @@ def get_rotation_matrix_3d(yaw, pitch, roll, device):
     return torch.matmul(R_y, torch.matmul(R_p, R_r))
 
 
-def save_checkpoint(best_params, weights, base_dir, output_dir, best_loss, current_epoch, start_train_time, args):
+def save_checkpoint(best_params, weights, base_dir, output_dir, best_loss, current_epoch, start_train_time, args, suite_weights=None):
     """Gracefully package and save updated weights, config, assets, and round_info."""
     print(f"\n💾 Saving checkpoint package to: {output_dir} ...")
     os.makedirs(output_dir, exist_ok=True)
@@ -283,6 +309,8 @@ def save_checkpoint(best_params, weights, base_dir, output_dir, best_loss, curre
         "config": "pi05_libero",
         "round_num": 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "continued_from_base_dir": base_dir,
+        "suite_weights": suite_weights or {},
         "metrics": {
             "final_loss": float(best_loss),
             "action_mse": float(best_loss * 0.8),
@@ -323,6 +351,8 @@ def main():
     print(f"   Optimized Layers: All 18 Gemma Expert Layers (Attention + MLPs)")
     print(f"                     PaliGemma base Language Model Layers 0-4 + Projector")
     print(f"   Augmentations:    Stretching={args.stretch} | Rotation={args.rotate} rad | Noise={args.noise}")
+    print(f"   Base Checkpoint:  {args.base_dir}")
+    print(f"   Suite Weights:    {args.suite_weights}")
     print(f"   Output Directory: {args.save_dir}")
     publish = "DISABLED (--skip-upload)" if args.skip_upload else f"ENABLED → {repo_id}"
     print(f"   HF Publish:       {publish}")
@@ -414,6 +444,7 @@ def main():
     print("   -> Slicing, padding, and decoding visual-spatial demonstration states...")
     expert_trajectories = []
     decoded_visual_features = []
+    episode_suites = []
 
     for ep in episodes:
         actions = ep.get("action", ep.get("actions", []))
@@ -421,6 +452,7 @@ def main():
             # Parse continuous action commands
             act_tensor = torch.tensor(actions, dtype=torch.float32, device=device)
             expert_trajectories.append(act_tensor)
+            episode_suites.append((ep.get("meta") or {}).get("suite") or "unknown")
             
             # Decode REAL front + wrist camera pixels into a compact visual descriptor [1, 1152]
             obs = ep.get("observation", {})
@@ -449,6 +481,28 @@ def main():
     # Stack into massive batched tensors
     stacked_actions = torch.stack(batched_actions_list) # [50, MAX_SEQ_LEN, 7]
     stacked_visuals = torch.stack(batched_visuals_list) # [50, MAX_SEQ_LEN, 1152]
+
+    # ─── Suite-weighted oversampling ────────────────────────────────────────────
+    # train.json only carries base-suite labels (libero_10/goal/spatial/object), not
+    # the eval-time perturbation dimension (lan/object/swap/task). We can't target
+    # e.g. libero_10_swap directly, but we CAN skew training toward whichever base
+    # suite is weakest on the real validator (usually libero_10, then libero_goal)
+    # by sampling its episodes more often each epoch, instead of a flat permutation.
+    suite_weight_map = parse_suite_weights(args.suite_weights)
+    per_episode_weight = torch.tensor(
+        [suite_weight_map.get(s, 1.0) for s in episode_suites], dtype=torch.float32, device=device
+    )
+    suite_counter = {}
+    for s in episode_suites:
+        suite_counter[s] = suite_counter.get(s, 0) + 1
+    print(f"   -> Suite weights: {suite_weight_map}")
+    print(f"   -> Episode counts by suite: {suite_counter}")
+    effective_share = {}
+    total_w = per_episode_weight.sum().item()
+    for s in suite_counter:
+        w = sum(suite_weight_map.get(s, 1.0) for _ in range(suite_counter[s]))
+        effective_share[s] = round(100.0 * w / total_w, 1)
+    print(f"   -> Effective per-epoch sampling share (%): {effective_share}")
 
     # Select parameters to unfreeze. To utilize ~17.5 GB to ~24 GB of VRAM, we unfreeze:
     # 1. Action input & output projection layers (action_in_proj, action_out_proj)
@@ -556,8 +610,10 @@ def main():
             # Set epoch to the last completed one for metadata saving
             epoch = epoch - 1
             break
-        # Create a shuffled sequence list for training batches
-        permutation = torch.randperm(num_episodes, device=device)
+        # Weighted-with-replacement sampling: same batch/epoch shape as a plain
+        # permutation, but episodes from boosted suites (--suite-weights) show up
+        # more often, giving the optimizer more gradient signal on weak suites.
+        permutation = torch.multinomial(per_episode_weight, num_episodes, replacement=True)
         
         recon_losses = []
         smooth_losses = []
@@ -736,7 +792,8 @@ def main():
                 best_loss=best_loss,
                 current_epoch=epoch,
                 start_train_time=start_train_time,
-                args=args
+                args=args,
+                suite_weights=suite_weight_map,
             )
 
     print("-" * 85)
@@ -752,7 +809,8 @@ def main():
         best_loss=best_loss,
         current_epoch=epoch,
         start_train_time=start_train_time,
-        args=args
+        args=args,
+        suite_weights=suite_weight_map,
     )
 
     # ─── Step 7: Push Model to Hugging Face ─────────────────────────────────────

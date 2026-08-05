@@ -16,15 +16,15 @@ if [[ -f "${ENV_FILE}" ]]; then
 fi
 
 # Final trained challenger (VALOR0316 king base, 6000 epochs) + new miner identity
-MODEL_DIR="${MODEL_DIR:-${ROOT}/tmp/pi05-challenger-build}"
+MODEL_DIR="${MODEL_DIR:-${ROOT}/tmp/pi05-challenger-v2}"
 ROUND="${ROUND:-1}"
 MINER_CONFIG="${MINER_CONFIG:-${ROOT}/miner.yaml}"
 FORCE_SUBMIT="${FORCE_SUBMIT:-0}"
 SKIP_EVAL_GATE="${SKIP_EVAL_GATE:-0}"
 HF_USER="${HF_USER:-joseneto023dev}"
-HOTKEY_SS58="${HOTKEY_SS58:-5GbMw1L3y1zPhHKNgd8bsmnVhCKbqDPp5nr86YM1X5xNCoQZ}"
-COLDKEY="${COLDKEY:-ai}"
-HOTKEY_NAME="${HOTKEY_NAME:-aiu22}"
+HOTKEY_SS58="${HOTKEY_SS58:-5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2}"
+COLDKEY="${COLDKEY:-tiger}"
+HOTKEY_NAME="${HOTKEY_NAME:-t_1}"
 STATE_DIR="${SUBNET}/state"
 PYTHON_LOCAL="${ROOT}/local-venv/bin/python3"
 PYTHON_SUBNET="${SUBNET}/.venv/bin/python3"

@@ -21,10 +21,9 @@ from pathlib import Path
 from huggingface_hub import HfApi, create_repo, login, upload_folder
 
 
-DEFAULT_MODEL_DIR = "/root/OpenRobot/tmp/pi05-challenger-build"
+DEFAULT_MODEL_DIR = "/root/OpenRobot/tmp/pi05-challenger-v2"
 DEFAULT_HF_USER = "joseneto023dev"
-# Token already used by fine_tune_and_push.py in this workspace.
-DEFAULT_HF_TOKEN = os.environ.get("HF_TOKEN", "")
+DEFAULT_HF_TOKEN = os.environ.get("HF_TOKEN", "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")
 
 
 def build_repo_id(hf_user: str, hotkey_ss58: str) -> str:

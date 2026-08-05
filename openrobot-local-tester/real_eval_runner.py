@@ -189,7 +189,7 @@ def parse_args():
     p.add_argument(
         "--workers-per-gpu",
         type=int,
-        default=int(os.environ.get("REAL_EVAL_WORKERS_PER_GPU", "6")),
+        default=int(os.environ.get("REAL_EVAL_WORKERS_PER_GPU", "10")),
         help="Concurrent eval clients per GPU (run_eval.py)",
     )
     p.add_argument(
@@ -201,7 +201,7 @@ def parse_args():
     p.add_argument(
         "--max-batch",
         type=int,
-        default=int(os.environ.get("REAL_EVAL_MAX_BATCH", "8")),
+        default=int(os.environ.get("REAL_EVAL_MAX_BATCH", "1")),
         help="Max greedy batch size for batched server",
     )
     p.add_argument(

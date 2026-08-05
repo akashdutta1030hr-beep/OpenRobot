@@ -611,33 +611,46 @@
     metaEl.textContent=meta||'';
   }
 
+  function paintLiveFromRun(active){
+    if(!active) return false;
+    const est=active.live_score!=null?active.live_score:active.avg_score;
+    if(est==null) return false;
+    paintLiveScore(est, active.live_meta||'partial · not final', !!active.live_above_bar);
+    return true;
+  }
+
+  async function fetchLiveScoreFast(){
+    // Prefer companion API (never blocks on the busy eval server). 1.5s cap.
+    const urls=['http://127.0.0.1:5679/api/live-score','/api/live-score'];
+    for(const url of urls){
+      const ctrl=new AbortController();
+      const t=setTimeout(()=>ctrl.abort(),1500);
+      try{
+        const resp=await fetch(url,{signal:ctrl.signal});
+        clearTimeout(t);
+        if(!resp.ok) continue;
+        const live=await resp.json();
+        if(live && (live.estimate_score!=null || live.live_rate!=null)) return live;
+      }catch(_e){ clearTimeout(t); }
+    }
+    return null;
+  }
+
   async function refreshLiveScore(active){
-    // Prefer live API; fall back to fields written by live_score_watch into the run record
-    try{
-      let liveResp=await fetch('/api/live-score');
-      if(!liveResp.ok) liveResp=await fetch('http://127.0.0.1:5679/api/live-score');
-      const live=await liveResp.json();
-      if(live.detail) throw new Error(live.detail);
-      if(live.estimate_score==null && live.live_rate==null){
-        paintLiveScore(null);
-        return;
-      }
-      const est=live.estimate_score!=null?live.estimate_score:live.live_rate;
-      const need=live.required;
-      const delta=live.delta_vs_required;
-      paintLiveScore(est, [
-        `${live.live_successes||0}/${live.live_trials||0} trials`,
-        `tasks ${live.finished_tasks||0}/${live.total_tasks||160}`,
-        need!=null?`need ${pct(need)} (${delta>=0?'+':''}${(delta*100).toFixed(1)}pp)`:'',
-        'partial · not final'
-      ].filter(Boolean).join(' · '), delta!=null && delta>=0);
-      if(active && active.status==='running'){ active.avg_score=est; active.live_score=est; }
-      return;
-    }catch(_e){ /* endpoint may be old process */ }
-    const est=active && (active.live_score!=null?active.live_score:active.avg_score);
-    const meta=active && active.live_meta;
-    const above=active && active.live_above_bar;
-    paintLiveScore(est, meta||(est!=null?'partial · not final':null), !!above);
+    // Always paint immediately from run record (live_score_watch updates every 5s)
+    paintLiveFromRun(active);
+    const live=await fetchLiveScoreFast();
+    if(!live) return;
+    const est=live.estimate_score!=null?live.estimate_score:live.live_rate;
+    const need=live.required;
+    const delta=live.delta_vs_required;
+    paintLiveScore(est, [
+      `${live.live_successes||0}/${live.live_trials||0} trials`,
+      `tasks ${live.finished_tasks||0}/${live.total_tasks||160}`,
+      need!=null?`need ${pct(need)} (${delta>=0?'+':''}${(delta*100).toFixed(1)}pp)`:'',
+      'partial · not final'
+    ].filter(Boolean).join(' · '), delta!=null && delta>=0);
+    if(active && active.status==='running'){ active.avg_score=est; active.live_score=est; }
   }
 
   async function triggerEvaluation(){

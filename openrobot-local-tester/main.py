@@ -63,10 +63,11 @@ USE_REAL_EVAL = os.environ.get("USE_REAL_EVAL", "auto").strip().lower()
 REAL_EVAL_TRIALS = int(os.environ.get("REAL_EVAL_TRIALS", "10"))
 REAL_EVAL_BENCHMARK = os.environ.get("REAL_EVAL_BENCHMARK", "libero_pro_custom_1")
 REAL_EVAL_GPUS = os.environ.get("REAL_EVAL_GPUS", "0")
-# Fast local defaults (1 GPU). Override via env if needed.
-REAL_EVAL_WORKERS_PER_GPU = int(os.environ.get("REAL_EVAL_WORKERS_PER_GPU", "6"))
+# Fast local defaults (1 GPU). PyTorch forces max_batch=1 under torch.compile;
+# more workers overlap MuJoCo while the GPU serves serial compiled infers.
+REAL_EVAL_WORKERS_PER_GPU = int(os.environ.get("REAL_EVAL_WORKERS_PER_GPU", "10"))
 REAL_EVAL_SERVER_IMPL = os.environ.get("REAL_EVAL_SERVER_IMPL", "batched").strip() or "batched"
-REAL_EVAL_MAX_BATCH = int(os.environ.get("REAL_EVAL_MAX_BATCH", "8"))
+REAL_EVAL_MAX_BATCH = int(os.environ.get("REAL_EVAL_MAX_BATCH", "1"))
 REAL_EVAL_SAVE_VIDEOS = int(os.environ.get("REAL_EVAL_SAVE_VIDEOS", "0"))
 PYTHON = "/root/OpenRobot/local-venv/bin/python3"
 
@@ -516,34 +517,40 @@ async def live_score(run_dir: str | None = None):
 
         from live_eval_score import collect_live, latest_challenger_run, load_king
 
-        root = Path(run_dir) if run_dir else None
-        if root is None:
-            db = _load_db()
-            active = next((r for r in db.get("runs", []) if r.get("status") == "running"), None)
-            if active:
-                import re as _re
-
-                for line in reversed(active.get("logs") or []):
-                    m = _re.search(r"(/root/OpenRobot/tmp/real_eval_runs/[^\s/]+)", line)
-                    if m:
-                        root = Path(m.group(1))
-                        break
+        def _compute():
+            root = Path(run_dir) if run_dir else None
             if root is None:
-                root = latest_challenger_run()
-        if not root or not root.is_dir():
+                db = _load_db()
+                active = next((r for r in db.get("runs", []) if r.get("status") == "running"), None)
+                if active:
+                    import re as _re
+
+                    for line in reversed(active.get("logs") or []):
+                        m = _re.search(r"(/root/OpenRobot/tmp/real_eval_runs/[^\s/]+)", line)
+                        if m:
+                            root = Path(m.group(1))
+                            break
+                if root is None:
+                    root = latest_challenger_run()
+            if not root or not root.is_dir():
+                return None
+            stats = collect_live(root)
+            king = load_king()
+            need = king + 0.02
+            est = stats.get("estimate_score")
+            return {
+                **stats,
+                "king": king,
+                "required": need,
+                "delta_vs_king": (est - king) if est is not None else None,
+                "delta_vs_required": (est - need) if est is not None else None,
+                "above_bar": bool(est is not None and est >= need),
+            }
+
+        payload = await asyncio.to_thread(_compute)
+        if payload is None:
             raise HTTPException(status_code=404, detail="No live eval run directory found")
-        stats = collect_live(root)
-        king = load_king()
-        need = king + 0.02
-        est = stats.get("estimate_score")
-        return {
-            **stats,
-            "king": king,
-            "required": need,
-            "delta_vs_king": (est - king) if est is not None else None,
-            "delta_vs_required": (est - need) if est is not None else None,
-            "above_bar": bool(est is not None and est >= need),
-        }
+        return payload
     except HTTPException:
         raise
     except Exception as e:

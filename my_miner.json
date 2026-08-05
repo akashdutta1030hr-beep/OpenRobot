@@ -1,17 +1,17 @@
 {
-  "hotkey_ss58": "5GbMw1L3y1zPhHKNgd8bsmnVhCKbqDPp5nr86YM1X5xNCoQZ",
-  "hotkey_tail": "6YM1X5xNCoQZ",
+  "hotkey_ss58": "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2",
+  "hotkey_tail": "A4X878g2F2T2",
   "hf_user": "joseneto023dev",
-  "hf_repo_id": "joseneto023dev/pi05-6YM1X5xNCoQZ",
-  "hf_repo_url": "https://huggingface.co/joseneto023dev/pi05-6YM1X5xNCoQZ",
-  "hf_commit": "aaa77634f56f28f76075c3def94c08e61acbb198",
+  "hf_repo_id": "joseneto023dev/pi05-A4X878g2F2T2",
+  "hf_repo_url": "https://huggingface.co/joseneto023dev/pi05-A4X878g2F2T2",
+  "hf_commit": "1ea091a0e12a3d21c951b8b0347088a6937f783b",
   "protocol_ok": true,
-  "model_name": "pi05-6YM1X5xNCoQZ",
-  "local_model_dir": "/root/OpenRobot/tmp/pi05-challenger-build",
+  "model_name": "pi05-A4X878g2F2T2",
+  "local_model_dir": "/root/OpenRobot/tmp/pi05-challenger-v2",
   "notes": [
-    "Hotkey: 5GbMw1L3y1zPhHKNgd8bsmnVhCKbqDPp5nr86YM1X5xNCoQZ (wallet coldkey=ai hotkey=aiu22).",
+    "Hotkey: 5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2 (wallet coldkey=ai hotkey=aiu22 — confirm this SS58 matches that hotkey file).",
     "HF account: joseneto023dev.",
-    "Protocol repo: joseneto023dev/pi05-6YM1X5xNCoQZ.",
-    "Uploaded final 6000-epoch checkpoint (VALOR0316 king base) at commit aaa77634f56f28f76075c3def94c08e61acbb198."
+    "Protocol repo: joseneto023dev/pi05-A4X878g2F2T2.",
+    "Uploaded suite-weighted v2 checkpoint (continued from 71.54% build) at commit 1ea091a0e12a3d21c951b8b0347088a6937f783b."
   ]
 }
