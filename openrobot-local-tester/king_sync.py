@@ -506,7 +506,7 @@ def discover_models() -> list[dict[str, Any]]:
                     my_meta = json.load(f)
             except Exception:
                 my_meta = {}
-        hf_repo = my_meta.get("hf_repo_id") or "joseneto023dev/pi05-A4X878g2F2T2"
+        hf_repo = my_meta.get("hf_repo_id") or "akashdutta1030/pi05-A4X878g2F2T2"
         model_name = my_meta.get("model_name") or hf_repo.split("/")[-1]
         models.append({
             "id": "pi05-challenger-build",
@@ -545,17 +545,42 @@ def discover_models() -> list[dict[str, Any]]:
             "local_ready": True,
         })
 
-    # Extra fine-tune dirs
-    output_dir = "/root/OpenRobot/tmp/robot_train_vla_miner"
-    os.makedirs(output_dir, exist_ok=True)
-    for item in sorted(os.listdir(output_dir)):
-        item_path = os.path.join(output_dir, item)
-        if os.path.isdir(item_path) and _model_dir_ready(item_path):
+    # Extra fine-tune dirs (old hand-rolled trainer, its v4 continuation, and
+    # the real-pipeline trainer)
+    for output_dir, label in (
+        ("/root/OpenRobot/tmp/robot_train_vla_miner", "My Fine-tune"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v4", "Fine-tune v4 (weak-suite focus)"),
+        ("/root/OpenRobot/tmp/robot_train_real_v1", "Real-pipeline FT"),
+    ):
+        os.makedirs(output_dir, exist_ok=True)
+        for item in sorted(os.listdir(output_dir)):
+            item_path = os.path.join(output_dir, item)
+            if os.path.isdir(item_path) and _model_dir_ready(item_path):
+                models.append({
+                    "id": f"my-model-{os.path.basename(output_dir)}-{item}",
+                    "name": f"{label} ({item})",
+                    "source": "Local Output Directory",
+                    "path": item_path,
+                    "status": "ready",
+                    "role": "challenger",
+                    "group": "mine",
+                    "local_ready": True,
+                })
+
+    # Named challenger builds (v2 hand-rolled, v3 real-pipeline, v4 old-method
+    # continuation targeting weak suites)
+    for build_id, build_name in (
+        ("pi05-challenger-v2", "My Challenger v2 (hand-rolled)"),
+        ("pi05-challenger-v3", "My Challenger v3 (real-pipeline)"),
+        ("pi05-challenger-v4", "My Challenger v4 (weak-suite focus)"),
+    ):
+        build_dir = f"/root/OpenRobot/tmp/{build_id}"
+        if os.path.isdir(build_dir) and _model_dir_ready(build_dir):
             models.append({
-                "id": f"my-model-{item}",
-                "name": f"My Fine-tune ({item})",
+                "id": build_id,
+                "name": build_name,
                 "source": "Local Output Directory",
-                "path": item_path,
+                "path": build_dir,
                 "status": "ready",
                 "role": "challenger",
                 "group": "mine",

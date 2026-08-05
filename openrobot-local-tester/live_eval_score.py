@@ -26,11 +26,19 @@ TRIAL_RE2 = re.compile(
 
 
 def latest_challenger_run() -> Path | None:
-    cands = sorted(
-        RUNS_ROOT.glob("pi05-challenger-build_libero_pro_*"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
+    patterns = (
+        "pi05-challenger-build_libero_pro_*",
+        "pi05-challenger-v2_libero_pro_*",
+        "pi05-challenger-v3_libero_pro_*",
+        "pi05-challenger-v4_libero_pro_*",
+        "step_*_libero_pro_*",
+        "epoch_*_libero_pro_*",
+        "my-model-*_libero_pro_*",
     )
+    cands: list[Path] = []
+    for pat in patterns:
+        cands.extend(RUNS_ROOT.glob(pat))
+    cands = sorted(cands, key=lambda p: p.stat().st_mtime, reverse=True)
     return cands[0] if cands else None
 
 

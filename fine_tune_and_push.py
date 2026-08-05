@@ -323,8 +323,30 @@ def save_checkpoint(best_params, weights, base_dir, output_dir, best_loss, curre
     print("   -> round_info.json packaged successfully.")
 
 
+def _maybe_cap_pytorch_vram() -> None:
+    """Optionally cap this process's CUDA memory fraction so it can share a GPU
+    safely with another concurrent trainer/eval process (set via env var)."""
+    raw = os.environ.get("PYTORCH_CUDA_MEMORY_FRACTION", "").strip()
+    if not raw:
+        return
+    try:
+        frac = float(raw)
+    except ValueError:
+        return
+    if not (0.0 < frac <= 1.0):
+        return
+    try:
+        import torch as _torch
+        if _torch.cuda.is_available():
+            _torch.cuda.set_per_process_memory_fraction(frac, device=0)
+            print(f"   -> PYTORCH_CUDA_MEMORY_FRACTION={frac} applied (shared-GPU mode).")
+    except Exception as e:
+        print(f"   -> Warning: could not apply PYTORCH_CUDA_MEMORY_FRACTION: {e}")
+
+
 def main():
     acquire_singleton_lock()
+    _maybe_cap_pytorch_vram()
     args = parse_args()
     repo_id = None
     if not args.skip_upload:

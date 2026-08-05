@@ -29,8 +29,7 @@ if [[ ! -x "${PYTHON}" ]]; then
 fi
 
 log "============================================================"
-log "🚀 INITIALIZING SHORT EVAL-GATED FINE-TUNING RUN (base=VALOR0316 king)"
-log "   6000 epochs, checkpoint every 500 -> eval each one, keep only if it beats king"
+log "🚀 INITIALIZING 5-6 HOUR DEEP VLA FINE-TUNING RUN"
 log "============================================================"
 log "Python: ${PYTHON}"
 log "System Hardware Details:"
@@ -42,16 +41,15 @@ log "Logs also append to: ${LOG_FILE}"
 # exec replaces this shell so PM2 tracks the real python PID.
 # stdout/stderr go to the log file; PM2 can also capture them.
 exec "${PYTHON}" -u "${ROOT}/fine_tune_and_push.py" \
-  --epochs 6000 \
-  --lr 8e-6 \
+  --epochs 150000 \
+  --lr 5e-6 \
   --batch-size 12 \
   --noise 0.02 \
   --stretch 0.05 \
   --rotate 0.06 \
   --smoothness-beta 0.05 \
   --save-dir "${ROOT}/tmp/pi05-challenger-build" \
-  --checkpoint-epochs 500 \
-  --base-dir "${ROOT}/cache/pi05_valor_pytorch" \
+  --checkpoint-epochs 10000 \
+  --base-dir "${ROOT}/cache/pi05_king_pytorch" \
   --hotkey-ss58 "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2" \
-  --hf-user "joseneto023dev" \
   >> "${LOG_FILE}" 2>&1
