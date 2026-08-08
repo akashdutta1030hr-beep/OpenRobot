@@ -1,5 +1,10 @@
 import type { MinerRow } from "../lib/types";
-import { commitmentTime, formatAbsolute, formatRelative } from "../lib/time";
+import {
+  commitmentTime,
+  formatAbsolute,
+  formatDuration,
+  formatRelative,
+} from "../lib/time";
 
 function fmt(n?: number | null, digits = 4) {
   if (n === undefined || n === null || Number.isNaN(n)) return "—";
@@ -9,6 +14,22 @@ function fmt(n?: number | null, digits = 4) {
 function pctWeight(w?: number | null) {
   if (w === undefined || w === null) return "—";
   return `${(w * 100).toFixed(1)}%`;
+}
+
+function TimeCell({
+  value,
+  sub,
+}: {
+  value?: string | number | null;
+  sub?: string | null;
+}) {
+  return (
+    <div className="time-cell" title={formatAbsolute(value)}>
+      <div className="time-relative">{formatRelative(value)}</div>
+      <div className="time-absolute mono">{formatAbsolute(value)}</div>
+      {sub ? <div className="muted mono">{sub}</div> : null}
+    </div>
+  );
 }
 
 export function MinerTable({
@@ -33,6 +54,8 @@ export function MinerTable({
           <tr>
             <th>Miner</th>
             <th>Committed</th>
+            <th>Eval start</th>
+            <th>Eval finish</th>
             <th>Status</th>
             <th>Score</th>
             <th>Weight</th>
@@ -68,13 +91,23 @@ export function MinerTable({
                   </div>
                 </td>
                 <td>
-                  <div className="time-cell" title={formatAbsolute(when)}>
-                    <div className="time-relative">{formatRelative(when)}</div>
-                    <div className="time-absolute mono">{formatAbsolute(when)}</div>
-                    {m.commit_block ? (
-                      <div className="muted mono">block {m.commit_block}</div>
-                    ) : null}
-                  </div>
+                  <TimeCell
+                    value={when}
+                    sub={m.commit_block ? `block ${m.commit_block}` : null}
+                  />
+                </td>
+                <td>
+                  <TimeCell value={m.eval_started_at} />
+                </td>
+                <td>
+                  <TimeCell
+                    value={m.eval_finished_at}
+                    sub={
+                      m.eval_duration_sec != null
+                        ? `took ${formatDuration(m.eval_duration_sec)}`
+                        : null
+                    }
+                  />
                 </td>
                 <td>
                   <span className={`pill ${m.status}`}>{m.status}</span>

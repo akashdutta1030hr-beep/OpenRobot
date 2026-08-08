@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,8 @@ def synthesize_my_miner_row(meta: dict[str, Any], challenge: dict[str, Any] | No
         "env_list": [],
         "env_scores": [],
         "eval_duration_sec": None,
+        "eval_started_at": None,
+        "eval_finished_at": None,
         "eval_error": "",
         "seed": None,
         "block_hash": None,
@@ -67,6 +70,7 @@ def synthesize_my_miner_row(meta: dict[str, Any], challenge: dict[str, Any] | No
         "submitted_at": None,
         "updated_at": None,
         "created_at": None,
+        "scored_at": None,
         "audit": {},
         "logs": [
             {
@@ -151,6 +155,75 @@ def _hf_url(repo: str | None, revision: str | None = None) -> str | None:
     if revision:
         return f"{base}/tree/{revision}"
     return base
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    """Parse ISO-ish timestamps from upstream (some omit `T`)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        # unix seconds or ms
+        ts = float(value)
+        if ts > 1e12:
+            ts /= 1000.0
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if not isinstance(value, str):
+        return None
+    s = value.strip().replace(" ", "T", 1)
+    # Normalize trailing +00 / Z
+    if s.endswith("+00"):
+        s = s + ":00"
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _derive_eval_window(
+    *,
+    status: str,
+    scored_at: Any,
+    updated_at: Any,
+    duration_sec: Any,
+) -> tuple[str | None, str | None, str | None]:
+    """Best-effort official eval start/finish.
+
+    Upstream rarely publishes scored_at. For finished rows we treat scored_at
+    (else updated_at) as finish, and finish − duration_sec as start.
+    """
+    scored = _parse_ts(scored_at)
+    updated = _parse_ts(updated_at)
+    try:
+        dur = float(duration_sec) if duration_sec is not None else None
+    except (TypeError, ValueError):
+        dur = None
+    if dur is not None and dur < 0:
+        dur = None
+
+    finished_statuses = {"done", "scored", "champion", "failed", "rejected"}
+    finish_dt = scored
+    if finish_dt is None and status in finished_statuses:
+        finish_dt = updated
+
+    start_dt = None
+    if finish_dt is not None and dur is not None and dur > 0:
+        start_dt = finish_dt - timedelta(seconds=dur)
+
+    return _iso(start_dt), _iso(finish_dt), _iso(scored)
 
 
 def _short(hotkey: str | None, n: int = 12) -> str:
@@ -384,6 +457,32 @@ def merge_miner_row(
     if status in {"failed", "rejected"}:
         success = False
 
+    duration_sec = (
+        result.get("duration_sec")
+        or (v1.get("result") or {}).get("duration_sec")
+        or v1.get("eval_duration_sec")
+    )
+    scored_at = v1.get("scored_at") or legacy.get("scored_at") or result.get("scored_at")
+    submitted_at = (
+        legacy.get("submitted_at")
+        or v1.get("submitted_at")
+        or queue_task.get("submitted_at")
+        or leaderboard_row.get("submitted_at")
+        or rejection.get("created_at")
+    )
+    updated_at = (
+        legacy.get("updated_at")
+        or v1.get("updated_at")
+        or queue_task.get("updated_at")
+        or leaderboard_row.get("updated_at")
+    )
+    eval_started_at, eval_finished_at, scored_at_iso = _derive_eval_window(
+        status=str(status),
+        scored_at=scored_at,
+        updated_at=updated_at,
+        duration_sec=duration_sec,
+    )
+
     return {
         "task_id": task_id,
         "uid": legacy.get("uid") or queue_task.get("uid") or leaderboard_row.get("miner_uid") or rejection.get("uid"),
@@ -407,7 +506,9 @@ def merge_miner_row(
         "tasks_passed": leaderboard_row.get("tasks_passed"),
         "env_list": _parse_env_list(legacy.get("env_list")),
         "env_scores": env_scores,
-        "eval_duration_sec": result.get("duration_sec"),
+        "eval_duration_sec": duration_sec,
+        "eval_started_at": eval_started_at,
+        "eval_finished_at": eval_finished_at,
         "eval_error": result.get("error") or rejection.get("reject_reason") or "",
         "seed": legacy.get("seed") or (v1.get("environment") or {}).get("seed"),
         "block_hash": legacy.get("block_hash"),
@@ -419,13 +520,10 @@ def merge_miner_row(
         "burn_tx_hash": rejection.get("burn_tx_hash"),
         "commit_block_timestamp": rejection.get("commit_block_timestamp"),
         "reject_reason": rejection.get("reject_reason"),
-        "submitted_at": legacy.get("submitted_at")
-        or v1.get("submitted_at")
-        or queue_task.get("submitted_at")
-        or leaderboard_row.get("submitted_at")
-        or rejection.get("created_at"),
-        "updated_at": legacy.get("updated_at"),
-        "created_at": legacy.get("created_at") or rejection.get("created_at"),
+        "submitted_at": submitted_at,
+        "updated_at": updated_at,
+        "created_at": legacy.get("created_at") or rejection.get("created_at") or queue_task.get("created_at"),
+        "scored_at": scored_at_iso or (_iso(_parse_ts(scored_at)) if scored_at else None),
         "audit": audit,
         "logs": logs,
         "sim": (v1.get("environment") or {}).get("sim"),

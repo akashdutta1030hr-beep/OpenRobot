@@ -1,22 +1,22 @@
 {
-  "hotkey_ss58": "5E9dGEA9i2382kocUdCfxReCXAajzdzHKdW7aAxJBYQz5qqu",
-  "hotkey_tail": "aAxJBYQz5qqu",
-  "hf_user": "joseneto023dev",
-  "hf_repo_id": "joseneto023dev/pi05-aAxJBYQz5qqu",
-  "hf_repo_url": "https://huggingface.co/joseneto023dev/pi05-aAxJBYQz5qqu",
-  "hf_commit": "8a3d1349415f578ea6cfa43cf56d081100589de9",
+  "hotkey_ss58": "5CZdoxSrx5i9RcHw86fikDFzo48hv5QruHBAB4d6epHaaqxb",
+  "hotkey_tail": "B4d6epHaaqxb",
+  "hf_user": "akashdutta1030",
+  "hf_repo_id": "akashdutta1030/pi05-B4d6epHaaqxb",
+  "hf_repo_url": "https://huggingface.co/akashdutta1030/pi05-B4d6epHaaqxb",
+  "hf_commit": "ae472a9212d29275981905ff40d02b262fb40045",
   "protocol_ok": true,
-  "model_name": "pi05-aAxJBYQz5qqu",
-  "local_model_dir": "/root/OpenRobot/tmp/pi05-challenger-v4",
-  "coldkey": "ai",
-  "hotkey_name": "aiu21",
-  "local_score": 0.719167,
+  "model_name": "pi05-B4d6epHaaqxb",
+  "local_model_dir": "/root/OpenRobot/tmp/pi05-challenger-v6",
+  "coldkey": "tiger",
+  "hotkey_name": "t_2",
+  "local_score": 0.7325,
   "notes": [
-    "Hotkey: 5E9dGEA9i2382kocUdCfxReCXAajzdzHKdW7aAxJBYQz5qqu (wallet coldkey=ai hotkey=aiu21).",
-    "HF account: joseneto023dev.",
-    "Protocol repo: joseneto023dev/pi05-aAxJBYQz5qqu.",
-    "Uploaded Fine_Tune_v4 final checkpoint at commit 8a3d1349415f578ea6cfa43cf56d081100589de9.",
-    "Local real eval score: 0.719167."
+    "Hotkey: 5CZdoxSrx5i9RcHw86fikDFzo48hv5QruHBAB4d6epHaaqxb (wallet coldkey=tiger hotkey=t_2).",
+    "HF account: akashdutta1030.",
+    "Protocol repo: akashdutta1030/pi05-B4d6epHaaqxb.",
+    "Uploaded Fine_Tune_v6 final checkpoint at commit ae472a9212d29275981905ff40d02b262fb40045.",
+    "Local real eval score: 0.7325."
   ],
-  "hf_tree_url": "https://huggingface.co/joseneto023dev/pi05-aAxJBYQz5qqu/tree/8a3d1349415f578ea6cfa43cf56d081100589de9"
+  "hf_tree_url": "https://huggingface.co/akashdutta1030/pi05-B4d6epHaaqxb/tree/ae472a9212d29275981905ff40d02b262fb40045"
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Push live partial scores into tester_runs.json while a real eval is running.
 
-Works for both dashboard-owned runs and external evals (e.g. auto_eval_v4.sh
+Works for both dashboard-owned runs and external evals (e.g. auto_eval_v7.sh
 calling real_eval_runner.py directly). External in-progress evals are mirrored
-into a synthetic History card named Fine_Tune_v4 so the UI can show live scores.
+into a synthetic History card so the UI can show live scores.
 """
 
 from __future__ import annotations
@@ -17,12 +17,35 @@ from live_eval_score import collect_live, latest_challenger_run, load_king, rend
 HERE = Path(__file__).resolve().parent
 DB_PATH = HERE / "tester_runs.json"
 LOG_PATH = HERE / "live_score.log"
-EXTERNAL_RUN_ID = "live-external-fine-tune-v4"
+EXTERNAL_RUN_ID = "live-external-challenger"
 
 
 def _friendly_model_name(run_dir: Path) -> str:
     name = run_dir.name
-    # epoch_1000_libero_pro_... or my-model-robot_train_vla_miner_v4-epoch_1000_...
+    if "pi05_king_current" in name or name.startswith("pi05_king_"):
+        return "Current King (local)"
+    if "challenger-v16" in name or "vla_miner_v16" in name:
+        return "Fine_Tune_v16"
+    if "challenger-v15" in name or "vla_miner_v15" in name:
+        return "Fine_Tune_v15"
+    if "challenger-v14" in name or "vla_miner_v14" in name:
+        return "Fine_Tune_v14"
+    if "challenger-v12" in name or "vla_miner_v12" in name:
+        return "Fine_Tune_v12"
+    if "challenger-real-v4" in name or "robot_train_real_v4" in name:
+        return "Fine_Tune_real_v4"
+    if "challenger-v11" in name or "vla_miner_v11" in name:
+        return "Fine_Tune_v11"
+    if "challenger-v10" in name or "vla_miner_v10" in name:
+        return "Fine_Tune_v10"
+    if "challenger-v9" in name or "robot_train_real_v3" in name:
+        return "Fine_Tune_real_v3"
+    if "challenger-v8" in name or "vla_miner_v8" in name:
+        return "Fine_Tune_v8"
+    if "challenger-v7" in name or "vla_miner_v7" in name:
+        return "Fine_Tune_v7"
+    if "challenger-v6" in name or "vla_miner_v6" in name:
+        return "Fine_Tune_v6"
     if "vla_miner_v4" in name or "challenger-v4" in name or name.startswith("epoch_"):
         if name.startswith("epoch_"):
             epoch = name.split("_libero_", 1)[0]
@@ -36,10 +59,12 @@ def _friendly_model_name(run_dir: Path) -> str:
     if "robot_train_real_v1" in name or "challenger-v3" in name or name.startswith("step_"):
         step = name.split("_libero_", 1)[0] if "_libero_" in name else None
         return f"Real-pipeline FT ({step})" if step else "Real-pipeline FT"
+    if "challenger-v5" in name or "robot_train_real_v2" in name:
+        return "Real_FT_v2 (weak-suite)"
     return name.split("_libero_", 1)[0]
 
 
-def _active_run_dir(db: dict) -> Path | None:
+def _path_from_running_logs(db: dict) -> Path | None:
     for r in db.get("runs") or []:
         if r.get("status") != "running":
             continue
@@ -50,7 +75,24 @@ def _active_run_dir(db: dict) -> Path | None:
                 parts = chunk.split("/real_eval_runs/", 1)[1]
                 rid = parts.split("/", 1)[0]
                 return Path("/root/OpenRobot/tmp/real_eval_runs") / rid
-    return latest_challenger_run()
+    return None
+
+
+def _active_run_dir(db: dict) -> Path | None:
+    """Prefer the newest live eval on disk; fall back to DB running path only if still live."""
+    latest = latest_challenger_run()
+    if latest is not None:
+        stats = collect_live(latest)
+        if _is_live(stats):
+            return latest
+
+    hinted = _path_from_running_logs(db)
+    if hinted is not None and hinted.is_dir():
+        stats = collect_live(hinted)
+        if _is_live(stats):
+            return hinted
+
+    return latest
 
 
 def _suite_scores_from_live(stats: dict) -> dict:
@@ -61,7 +103,6 @@ def _suite_scores_from_live(stats: dict) -> dict:
             "samples": None,
             "live": True,
         }
-    # Prefer env-level rollups when suite_means is empty / sparse
     if not out:
         for env, mean in (stats.get("env_means") or {}).items():
             out[env] = {
@@ -81,7 +122,6 @@ def _is_live(stats: dict) -> bool:
     run_dir = stats.get("run_dir")
     if run_dir:
         try:
-            # Require recent filesystem activity so killed mid-eval runs don't stick as live.
             p = Path(run_dir)
             newest = p.stat().st_mtime
             for sub in ("logs", "results"):
@@ -100,20 +140,41 @@ def _is_live(stats: dict) -> bool:
 
 
 def _upsert_external_run(db: dict, run_dir: Path, stats: dict, king: float, need: float) -> None:
-    """Mirror an externally-launched eval into History as Fine_Tune_v4."""
+    """Mirror an externally-launched eval into History."""
     est = stats.get("estimate_score")
     rate = stats.get("live_rate")
     live = _is_live(stats)
     model_name = _friendly_model_name(run_dir)
     runs = db.setdefault("runs", [])
+    # Migrate old id if present
     existing = next((r for r in runs if r.get("id") == EXTERNAL_RUN_ID), None)
+    if existing is None:
+        existing = next((r for r in runs if r.get("id") == "live-external-fine-tune-v4"), None)
+        if existing is not None:
+            existing["id"] = EXTERNAL_RUN_ID
     payload = {
         "id": EXTERNAL_RUN_ID,
-        "model_id": "fine-tune-v4-live",
+        "model_id": "fine-tune-live",
         "model_name": model_name,
         "source": f"Live eval · {run_dir.name}",
         "status": "running" if live else "completed",
-        "progress": int(min(99, (stats.get("finished_tasks") or 0) / 160 * 100)) if live else 100,
+        # Count in-flight workers so the UI does not sit at 0% for the first
+        # ~10–15 min while 20 MuJoCo tasks are mid-episode.
+        "progress": (
+            int(
+                min(
+                    99,
+                    (
+                        (stats.get("finished_tasks") or 0)
+                        + 0.5 * (stats.get("in_progress_tasks") or 0)
+                    )
+                    / max(1, stats.get("total_tasks") or 160)
+                    * 100,
+                )
+            )
+            if live
+            else 100
+        ),
         "eval_mode": "real",
         "avg_score": float(est) if est is not None else None,
         "live_score": float(est) if est is not None else None,
@@ -142,15 +203,40 @@ def _upsert_external_run(db: dict, run_dir: Path, stats: dict, king: float, need
         runs.insert(0, payload)
     else:
         existing.update(payload)
+        # Keep the live card at the top of History so the dashboard shows it.
+        try:
+            runs.remove(existing)
+        except ValueError:
+            pass
+        runs.insert(0, existing)
+
+
+def _mark_stale_external_completed(db: dict) -> None:
+    for r in db.get("runs") or []:
+        if r.get("id") in (EXTERNAL_RUN_ID, "live-external-fine-tune-v4") and r.get("status") == "running":
+            # Will be refreshed if a live run is found; otherwise close it out.
+            r["status"] = "completed"
+            r["progress"] = 100
+
+
+def _write_db(db: dict) -> None:
+    tmp = DB_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(db, indent=2))
+    tmp.replace(DB_PATH)
 
 
 def tick() -> str:
     try:
-        db = json.loads(DB_PATH.read_text()) if DB_PATH.exists() else {"runs": []}
+        db = json.loads(DB_PATH.read_text() or "{}") if DB_PATH.exists() else {"runs": []}
     except Exception:
         db = {"runs": []}
     run_dir = _active_run_dir(db)
     if not run_dir or not run_dir.is_dir():
+        _mark_stale_external_completed(db)
+        try:
+            _write_db(db)
+        except Exception:
+            pass
         return "no run dir"
     stats = collect_live(run_dir)
     king = load_king()
@@ -169,7 +255,11 @@ def tick() -> str:
     for r in db.get("runs") or []:
         if r.get("status") != "running":
             continue
-        if r.get("id") == EXTERNAL_RUN_ID:
+        if r.get("id") in (EXTERNAL_RUN_ID, "live-external-fine-tune-v4"):
+            continue
+        # Only treat as owned if this DB run is the same eval dir (or has no path yet).
+        src = str(r.get("source") or "")
+        if run_dir.name not in src and "Live eval" in src:
             continue
         owned = True
         if est is not None:
@@ -185,17 +275,20 @@ def tick() -> str:
         r["live_updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         if suite_scores:
             r["suite_scores"] = suite_scores
-        # Keep progress roughly honest while real_eval_runner is still going
         finished = int(stats.get("finished_tasks") or 0)
         if finished:
             r["progress"] = max(int(r.get("progress") or 0), int(min(95, finished / 160 * 100)))
 
-    # If no dashboard-owned run is active, mirror external eval (auto_eval_v4 etc.)
-    if not owned and _is_live(stats):
-        _upsert_external_run(db, run_dir, stats, king, need)
+    # Mirror external eval (auto_eval_v10 etc.) — always upsert live external card.
+    if not owned:
+        if _is_live(stats) or any(
+            r.get("id") in (EXTERNAL_RUN_ID, "live-external-fine-tune-v4") and r.get("status") == "running"
+            for r in (db.get("runs") or [])
+        ):
+            _upsert_external_run(db, run_dir, stats, king, need)
 
     try:
-        DB_PATH.write_text(json.dumps(db, indent=2))
+        _write_db(db)
     except Exception as e:
         return f"db write failed: {e}"
     return text.splitlines()[3] if est is not None else "waiting"

@@ -71,7 +71,7 @@ a {
 }
 
 .miner-table {
-  min-width: 980px;
+  min-width: 1280px;
   table-layout: auto;
 }
 
@@ -81,8 +81,12 @@ a {
 }
 
 .miner-table th:nth-child(2),
-.miner-table td:nth-child(2) {
-  min-width: 170px;
+.miner-table td:nth-child(2),
+.miner-table th:nth-child(3),
+.miner-table td:nth-child(3),
+.miner-table th:nth-child(4),
+.miner-table td:nth-child(4) {
+  min-width: 160px;
 }
 
 .miner-table .linkish,

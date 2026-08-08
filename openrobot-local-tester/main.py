@@ -246,9 +246,14 @@ def _load_db() -> dict:
 
 
 def _save_db(data: dict) -> None:
+    """Atomic replace so concurrent live_score_watch writers cannot corrupt JSON."""
     try:
-        with open(DB_PATH, "w", encoding="utf-8") as f:
+        tmp = DB_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, DB_PATH)
     except Exception as e:
         logger.error("Error saving tester db: %s", e)
 
@@ -283,8 +288,9 @@ class AdoptPayload(BaseModel):
 
 @app.get("/api/king")
 async def get_king():
+    # Never block the asyncio loop on network — a hung fetch freezes the whole UI.
     try:
-        return fetch_live_king()
+        return await asyncio.to_thread(fetch_live_king)
     except Exception as e:
         cached = load_cached_king()
         if cached:

@@ -37,6 +37,18 @@ export function formatRelative(value?: string | number | null, now = Date.now())
   return rtf.format(Math.round(diff / (86400 * 30)), "month");
 }
 
+/** Format a duration in seconds as compact h/m/s. */
+export function formatDuration(sec?: number | null): string {
+  if (sec === undefined || sec === null || Number.isNaN(sec) || sec < 0) return "—";
+  const s = Math.round(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${r}s`;
+  return `${r}s`;
+}
+
 /** Best available "commitment time" for a miner submission. */
 export function commitmentTime(m: {
   submitted_at?: string | null;

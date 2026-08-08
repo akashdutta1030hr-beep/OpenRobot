@@ -150,6 +150,27 @@ export function MinerDetail({
           <div className="timeline-item">
             <div className="timeline-dot" />
             <div>
+              <div className="timeline-title">Eval started</div>
+              <div className="mono">{formatAbsolute(miner.eval_started_at)}</div>
+              <div className="muted">{formatRelative(miner.eval_started_at)}</div>
+            </div>
+          </div>
+          <div className="timeline-item">
+            <div className="timeline-dot" />
+            <div>
+              <div className="timeline-title">Eval finished</div>
+              <div className="mono">{formatAbsolute(miner.eval_finished_at)}</div>
+              <div className="muted">
+                {formatRelative(miner.eval_finished_at)}
+                {miner.eval_duration_sec != null
+                  ? ` · took ${Math.round(miner.eval_duration_sec / 60)}m`
+                  : ""}
+              </div>
+            </div>
+          </div>
+          <div className="timeline-item">
+            <div className="timeline-dot" />
+            <div>
               <div className="timeline-title">Last updated</div>
               <div className="mono">{formatAbsolute(miner.updated_at)}</div>
               <div className="muted">{formatRelative(miner.updated_at)}</div>

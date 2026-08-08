@@ -15,10 +15,29 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 DB = Path(__file__).resolve().parent / "tester_runs.json"
 
 
+def _is_live(stats: dict) -> bool:
+    finished = int(stats.get("finished_tasks") or 0)
+    in_prog = int(stats.get("in_progress_tasks") or 0)
+    if finished >= 160 and in_prog == 0:
+        return False
+    return bool(
+        (stats.get("live_trials") or 0) > 0
+        or finished > 0
+        or in_prog > 0
+    )
+
+
 @app.get("/api/live-score")
 def live():
     root = None
-    if DB.exists():
+    # Prefer newest live challenger run on disk (handles auto_eval outside the UI).
+    latest = latest_challenger_run()
+    if latest is not None and latest.is_dir():
+        stats_latest = collect_live(latest)
+        if _is_live(stats_latest):
+            root = latest
+
+    if root is None and DB.exists():
         try:
             db = json.loads(DB.read_text() or "{}")
         except Exception:
@@ -29,12 +48,18 @@ def live():
             for line in reversed(r.get("logs") or []):
                 m = re.search(r"(/root/OpenRobot/tmp/real_eval_runs/[^\s/]+)", line)
                 if m:
-                    root = Path(m.group(1))
+                    cand = Path(m.group(1))
+                    if cand.is_dir():
+                        stats_cand = collect_live(cand)
+                        if _is_live(stats_cand):
+                            root = cand
                     break
             if root is not None:
                 break
+
     if root is None:
-        root = latest_challenger_run()
+        root = latest
+
     if root is None or not Path(root).is_dir():
         return {"run_dir": None, "finished_tasks": 0, "total_tasks": 160, "estimate_score": None}
     stats = collect_live(root)

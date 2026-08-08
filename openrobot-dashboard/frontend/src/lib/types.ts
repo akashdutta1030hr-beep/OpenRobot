@@ -34,6 +34,9 @@ export type MinerRow = {
   env_list: string[];
   env_scores: EnvScore[];
   eval_duration_sec?: number | null;
+  eval_started_at?: string | null;
+  eval_finished_at?: string | null;
+  scored_at?: string | null;
   eval_error?: string;
   seed?: number | string | null;
   block_hash?: string | null;

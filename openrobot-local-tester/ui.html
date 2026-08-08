@@ -440,20 +440,30 @@
     const prev=mineSel.value;
     mineSel.innerHTML='';
     const mineModels=modelsCache.filter(m=>m.group==='mine' || m.role==='challenger');
-    // Prefer newest Fine_Tune_v4 checkpoint at the top of the list
+    // Final finished builds first (Fine_Tune_v6, v4, …), epoch_* checkpoints last.
+    // Prefer Fine_Tune_v6 (best local score 73.25%) as the default selection.
+    const isFinal=m=>/^(Fine_Tune_v\d+|My Challenger v\d+|Real_FT)/i.test(m.name)
+      && !/\(epoch_|\(step_/i.test(m.name);
+    const rank=m=>{
+      if(m.id==='pi05-challenger-v6' || m.name==='Fine_Tune_v6') return 0;
+      if(m.id==='pi05-challenger-v4' || m.name==='Fine_Tune_v4') return 1;
+      if(isFinal(m)) return 2;
+      if(/Fine_Tune_v6/i.test(m.name)) return 3;
+      return 4;
+    };
     mineModels.sort((a,b)=>{
-      const av=/Fine_Tune_v4/i.test(a.name)?0:1;
-      const bv=/Fine_Tune_v4/i.test(b.name)?0:1;
-      if(av!==bv) return av-bv;
+      const d=rank(a)-rank(b);
+      if(d) return d;
       return String(b.name).localeCompare(String(a.name));
     });
     let preferred=null;
     mineModels.forEach(m=>{
       const o=document.createElement('option');
       o.value=m.id;
-      o.textContent=`${m.name} · ${m.status==='ready'?'ready':'download'}`;
+      const finalTag=isFinal(m)?' · FINAL':'';
+      o.textContent=`${m.name}${finalTag} · ${m.status==='ready'?'ready':'download'}`;
       mineSel.appendChild(o);
-      if(/Fine_Tune_v4/i.test(m.name) && !preferred) preferred=m.id;
+      if((m.id==='pi05-challenger-v6' || m.name==='Fine_Tune_v6') && !preferred) preferred=m.id;
       if(m.role==='challenger' && m.hf_repo){
         $('me-model').textContent=m.hf_repo.split('/').pop();
         $('me-repo').textContent=m.hf_repo;

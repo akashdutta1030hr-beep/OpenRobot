@@ -335,6 +335,28 @@ def list_downloaded_peers() -> list[dict[str, Any]]:
     return out
 
 
+_DOWNLOAD_LOCK = ".download_in_progress"
+_DOWNLOAD_DONE = ".download_complete"
+
+
+def _mark_download_started(local_dir: str) -> None:
+    os.makedirs(local_dir, exist_ok=True)
+    done = os.path.join(local_dir, _DOWNLOAD_DONE)
+    if os.path.exists(done):
+        os.remove(done)
+    with open(os.path.join(local_dir, _DOWNLOAD_LOCK), "w") as f:
+        f.write(datetime.now(timezone.utc).isoformat())
+
+
+def _mark_download_finished(local_dir: str, *, ok: bool) -> None:
+    lock = os.path.join(local_dir, _DOWNLOAD_LOCK)
+    if os.path.exists(lock):
+        os.remove(lock)
+    if ok:
+        with open(os.path.join(local_dir, _DOWNLOAD_DONE), "w") as f:
+            f.write(datetime.now(timezone.utc).isoformat())
+
+
 def download_hf_model(
     hf_repo: str,
     revision: str | None = None,
@@ -355,12 +377,18 @@ def download_hf_model(
 
     from huggingface_hub import snapshot_download
 
-    snapshot_download(
-        repo_id=hf_repo,
-        revision=revision,
-        local_dir=local_dir,
-        local_dir_use_symlinks=False,
-    )
+    _mark_download_started(local_dir)
+    try:
+        snapshot_download(
+            repo_id=hf_repo,
+            revision=revision,
+            local_dir=local_dir,
+            local_dir_use_symlinks=False,
+        )
+    except Exception:
+        _mark_download_finished(local_dir, ok=False)
+        raise
+    _mark_download_finished(local_dir, ok=True)
 
     model_name = hf_repo.split("/")[-1]
     mid = f"peer-{(hf_repo.replace('/', '__'))}@{(revision or 'main')[:12]}"
@@ -398,6 +426,10 @@ def download_hf_model(
 def _model_dir_ready(path: str) -> bool:
     if not path or not os.path.isdir(path):
         return False
+    # Never treat an in-flight HF download as ready — eval racing download
+    # yields Truncated Zstd / broken orbax restores (seen on Roboterr peer).
+    if os.path.exists(os.path.join(path, _DOWNLOAD_LOCK)):
+        return False
     has_pt = os.path.exists(os.path.join(path, "model.safetensors"))
     has_jax = os.path.isdir(os.path.join(path, "params"))
     has_stats = (
@@ -420,12 +452,18 @@ def download_king_model(meta: dict[str, Any] | None = None) -> dict[str, Any]:
 
     from huggingface_hub import snapshot_download
 
-    snapshot_download(
-        repo_id=hf_repo,
-        revision=revision,
-        local_dir=local_dir,
-        local_dir_use_symlinks=False,
-    )
+    _mark_download_started(local_dir)
+    try:
+        snapshot_download(
+            repo_id=hf_repo,
+            revision=revision,
+            local_dir=local_dir,
+            local_dir_use_symlinks=False,
+        )
+    except Exception:
+        _mark_download_finished(local_dir, ok=False)
+        raise
+    _mark_download_finished(local_dir, ok=True)
 
     meta["local_dir"] = local_dir
     meta["local_ready"] = _model_dir_ready(local_dir)
@@ -551,8 +589,22 @@ def discover_models() -> list[dict[str, Any]]:
         ("/root/OpenRobot/tmp/robot_train_vla_miner", "My Fine-tune"),
         ("/root/OpenRobot/tmp/robot_train_vla_miner_v2", "My Fine-tune v2"),
         ("/root/OpenRobot/tmp/robot_train_vla_miner_v4", "Fine_Tune_v4"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v6", "Fine_Tune_v6"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v7", "Fine_Tune_v7"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v8", "Fine_Tune_v8"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v10", "Fine_Tune_v10"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v11", "Fine_Tune_v11"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v12", "Fine_Tune_v12"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v13_a", "Fine_Tune_v13a"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v13_b", "Fine_Tune_v13b"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v13_c", "Fine_Tune_v13c"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v14", "Fine_Tune_v14"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v15", "Fine_Tune_v15"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v16", "Fine_Tune_v16"),
         ("/root/OpenRobot/tmp/robot_train_real_v1", "Real-pipeline FT"),
         ("/root/OpenRobot/tmp/robot_train_real_v2", "Real_FT_v2 (weak-suite)"),
+        ("/root/OpenRobot/tmp/robot_train_real_v3", "Fine_Tune_real_v3"),
+        ("/root/OpenRobot/tmp/robot_train_real_v4", "Fine_Tune_real_v4"),
     ):
         if not os.path.isdir(output_dir):
             continue
@@ -576,6 +628,20 @@ def discover_models() -> list[dict[str, Any]]:
         ("pi05-challenger-v3", "My Challenger v3 (real-pipeline)"),
         ("pi05-challenger-v4", "Fine_Tune_v4"),
         ("pi05-challenger-v5", "Real_FT_v2 (weak-suite)"),
+        ("pi05-challenger-v6", "Fine_Tune_v6"),
+        ("pi05-challenger-v7", "Fine_Tune_v7"),
+        ("pi05-challenger-v8", "Fine_Tune_v8"),
+        ("pi05-challenger-v9", "Fine_Tune_real_v3"),
+        ("pi05-challenger-v10", "Fine_Tune_v10"),
+        ("pi05-challenger-v11", "Fine_Tune_v11"),
+        ("pi05-challenger-v12", "Fine_Tune_v12"),
+        ("pi05-challenger-v13_a", "Fine_Tune_v13a"),
+        ("pi05-challenger-v13_b", "Fine_Tune_v13b"),
+        ("pi05-challenger-v13_c", "Fine_Tune_v13c"),
+        ("pi05-challenger-v14", "Fine_Tune_v14"),
+        ("pi05-challenger-v15", "Fine_Tune_v15"),
+        ("pi05-challenger-v16", "Fine_Tune_v16"),
+        ("pi05-challenger-real-v4", "Fine_Tune_real_v4"),
     ):
         build_dir = f"/root/OpenRobot/tmp/{build_id}"
         if os.path.isdir(build_dir) and _model_dir_ready(build_dir):
