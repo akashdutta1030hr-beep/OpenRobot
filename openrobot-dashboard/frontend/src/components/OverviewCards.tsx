@@ -10,6 +10,9 @@ export function OverviewCards({ data }: { data: DashboardPayload }) {
   const champ = round?.champion;
   const baseline = data.leaderboard?.baseline?.score?.mean;
   const qs = data.queue_summary || {};
+  const waiting = (qs.pending ?? 0) + (qs.evaluating ?? 0);
+  const evaluated = qs.evaluated ?? qs.done ?? 0;
+  const failed = qs.eval_failed ?? qs.failed ?? 0;
 
   return (
     <div className="stats">
@@ -28,11 +31,12 @@ export function OverviewCards({ data }: { data: DashboardPayload }) {
           {data.stats.unique_hotkeys}
         </div>
       </div>
-      <div className="stat">
-        <div className="label">King score</div>
-        <div className="value">{fmt(champ?.score ?? data.challenge.king_score)}</div>
+      <div className="stat accent-stat">
+        <div className="label">Champion</div>
+        <div className="value">{fmt(champ?.score ?? data.challenge.king_score, 3)}</div>
         <div className="hint">
-          need &gt; {fmt(data.challenge.required_score)} (+{data.challenge.margin})
+          {champ?.model_name || champ?.miner_name || "—"} · need &gt;{" "}
+          {fmt(data.challenge.required_score, 3)}
         </div>
       </div>
       <div className="stat">
@@ -42,11 +46,10 @@ export function OverviewCards({ data }: { data: DashboardPayload }) {
       </div>
       <div className="stat">
         <div className="label">Queue</div>
-        <div className="value">
-          {(qs.done ?? 0) + (qs.failed ?? 0) + (qs.pending ?? 0) + (qs.evaluating ?? 0)}
-        </div>
+        <div className="value">{waiting}</div>
         <div className="hint">
-          done {qs.done ?? 0} · failed {qs.failed ?? 0} · reject {data.stats.rejection_total}
+          waiting · evaluated {evaluated} · failed {failed} · reject{" "}
+          {qs.rejected ?? data.stats.rejection_total}
         </div>
       </div>
       <div className="stat">

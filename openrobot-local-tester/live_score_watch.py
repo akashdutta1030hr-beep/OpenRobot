@@ -12,7 +12,14 @@ import json
 import time
 from pathlib import Path
 
-from live_eval_score import collect_live, latest_challenger_run, load_king, render
+from live_eval_score import (
+    build_payload,
+    collect_live,
+    latest_challenger_run,
+    load_king,
+    render,
+    write_cache,
+)
 
 HERE = Path(__file__).resolve().parent
 DB_PATH = HERE / "tester_runs.json"
@@ -24,6 +31,14 @@ def _friendly_model_name(run_dir: Path) -> str:
     name = run_dir.name
     if "pi05_king_current" in name or name.startswith("pi05_king_"):
         return "Current King (local)"
+    if "challenger-v18" in name or "vla_miner_v18" in name:
+        return "Fine_Tune_v18"
+    # Mid-ckpts are named step_N_*; map to v18 when that ckpt dir exists.
+    if name.startswith("step_"):
+        step_name = name.split("_libero_", 1)[0]
+        v18_ckpt = Path("/root/OpenRobot/tmp/robot_train_vla_miner_v18") / step_name
+        if v18_ckpt.is_dir():
+            return f"Fine_Tune_v18 ({step_name})"
     if "challenger-v16" in name or "vla_miner_v16" in name:
         return "Fine_Tune_v16"
     if "challenger-v15" in name or "vla_miner_v15" in name:
@@ -237,6 +252,16 @@ def tick() -> str:
             _write_db(db)
         except Exception:
             pass
+        write_cache(
+            {
+                "run_dir": None,
+                "finished_tasks": 0,
+                "total_tasks": 160,
+                "estimate_score": None,
+                "in_progress_tasks": 0,
+                "live": False,
+            }
+        )
         return "no run dir"
     stats = collect_live(run_dir)
     king = load_king()
@@ -245,6 +270,24 @@ def tick() -> str:
     rate = stats.get("live_rate")
     text = render(stats, king=king)
     LOG_PATH.write_text(text + "\n")
+    # Fast path for UI / companion API — reuse collect_live stats (avoid double scan).
+    finished = int(stats.get("finished_tasks") or 0)
+    in_prog = int(stats.get("in_progress_tasks") or 0)
+    live = finished < 160 and (
+        in_prog > 0 or (stats.get("live_trials") or 0) > 0 or _is_live(stats)
+    )
+    write_cache(
+        {
+            **stats,
+            "king": king,
+            "required": need,
+            "delta_vs_king": (est - king) if est is not None else None,
+            "delta_vs_required": (est - need) if est is not None else None,
+            "above_bar": bool(est is not None and est >= need),
+            "live": live,
+            "progress_pct": min(99, int(round(finished / 160 * 100))) if finished < 160 else 100,
+        }
+    )
     meta = (
         f"{stats.get('live_successes', 0)}/{stats.get('live_trials', 0)} trials · "
         f"tasks {stats.get('finished_tasks', 0)}/{stats.get('total_tasks', 160)} · "

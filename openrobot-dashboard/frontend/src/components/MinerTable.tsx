@@ -112,7 +112,9 @@ export function MinerTable({
                 <td>
                   <span className={`pill ${m.status}`}>{m.status}</span>
                   <div className="muted status-sub">
-                    {m.success ? "eval ok" : "failed / not ranked"}
+                    {m.success || m.status === "evaluated" || m.status === "done" || m.status === "champion"
+                      ? "eval ok"
+                      : "failed / not ranked"}
                   </div>
                 </td>
                 <td className="mono">

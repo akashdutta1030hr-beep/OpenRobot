@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import re
@@ -13,87 +12,77 @@ from collections import defaultdict
 from pathlib import Path
 
 RUNS_ROOT = Path("/root/OpenRobot/tmp/real_eval_runs")
+CACHE_PATH = Path("/root/OpenRobot/openrobot-local-tester/live_score_cache.json")
 KING_DEFAULT = 0.7077
-TRIAL_RE = re.compile(
-    r"\[(?P<suite>[^\]]+)/(?:task)?(?P<tid>\d+)\] trial (?P<trial>\d+)/(?P<ntrials>\d+) -> (?P<outcome>SUCCESS|failure|SUCCESS)",
-    re.I,
-)
-# log format: [libero_10_object/task1] trial 3/10 -> SUCCESS (3/3 successes so far)
 TRIAL_RE2 = re.compile(
     r"\[(?P<label>[^\]]+)\] trial (?P<trial>\d+)/(?P<ntrials>\d+) -> (?P<outcome>SUCCESS|failure)",
     re.I,
 )
 
 
+def _dir_activity_mtime(p: Path) -> float:
+    """Cheap freshness: dir mtime + newest among a few key children (not full tree)."""
+    newest = p.stat().st_mtime
+    for sub in ("logs", "results"):
+        d = p / sub
+        if not d.is_dir():
+            continue
+        try:
+            # Only sample up to 40 entries — enough to detect live workers.
+            for i, child in enumerate(d.iterdir()):
+                if i >= 40:
+                    break
+                try:
+                    newest = max(newest, child.stat().st_mtime)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return newest
+
+
+def _result_count(p: Path) -> int:
+    results = p / "results"
+    if not results.is_dir():
+        return 0
+    try:
+        return sum(1 for f in results.glob("*.json"))
+    except OSError:
+        return 0
+
+
+def _is_in_progress(p: Path, *, now: float | None = None) -> bool:
+    now = now or time.time()
+    n = _result_count(p)
+    if n >= 160:
+        return False
+    # Live if touched in the last 4 minutes.
+    return _dir_activity_mtime(p) > now - 240
+
+
 def latest_challenger_run() -> Path | None:
-    patterns = (
-        "pi05-challenger-build_libero_pro_*",
-        "pi05-challenger-v2_libero_pro_*",
-        "pi05-challenger-v3_libero_pro_*",
-        "pi05-challenger-v4_libero_pro_*",
-        "pi05-challenger-v5_libero_pro_*",
-        "pi05-challenger-v6_libero_pro_*",
-        "pi05-challenger-v7_libero_pro_*",
-        "pi05-challenger-v8_libero_pro_*",
-        "pi05-challenger-v9_libero_pro_*",
-        "pi05-challenger-v10_libero_pro_*",
-        "pi05-challenger-v11_libero_pro_*",
-        "pi05-challenger-v12_libero_pro_*",
-        "pi05-challenger-v13_a_libero_pro_*",
-        "pi05-challenger-v13_b_libero_pro_*",
-        "pi05-challenger-v13_c_libero_pro_*",
-        "pi05-challenger-v14_libero_pro_*",
-        "pi05-challenger-v15_libero_pro_*",
-        "pi05-challenger-v16_libero_pro_*",
-        "pi05-challenger-real-v4_libero_pro_*",
-        "pi05_king_current_libero_pro_*",
-        "pi05_king_*_libero_pro_*",
-        "step_*_libero_pro_*",
-        "epoch_*_libero_pro_*",
-        "my-model-*_libero_pro_*",
-        "Fine_Tune_v4*_libero_pro_*",
-    )
-    cands: list[Path] = []
-    for pat in patterns:
-        cands.extend(RUNS_ROOT.glob(pat))
+    """Pick the newest currently-running eval dir (prefer challenger over stale epochs)."""
+    if not RUNS_ROOT.is_dir():
+        return None
+
+    now = time.time()
+    cands = [p for p in RUNS_ROOT.iterdir() if p.is_dir() and "libero_pro" in p.name]
     if not cands:
         return None
 
-    def _freshness(p: Path) -> float:
-        # Prefer dirs with recent activity (logs or results mtime).
-        newest = p.stat().st_mtime
-        for sub in ("logs", "results"):
-            d = p / sub
-            if not d.is_dir():
-                continue
-            try:
-                for child in d.iterdir():
-                    try:
-                        newest = max(newest, child.stat().st_mtime)
-                    except OSError:
-                        pass
-            except OSError:
-                pass
-        return newest
-
-    def _is_in_progress(p: Path) -> bool:
-        results = p / "results"
-        n = 0
-        if results.is_dir():
-            try:
-                n = sum(1 for f in results.glob("*.json"))
-            except OSError:
-                n = 0
-        # Incomplete AND touched in the last 3 minutes counts as live.
-        # Stale unfinished runs (e.g. killed mid-eval) must not masquerade as live.
-        if n < 160 and (_freshness(p) > time.time() - 180):
-            return True
-        return False
-
-    # Prefer currently-running / incomplete evals over old finished ones.
-    live = [p for p in cands if _is_in_progress(p)]
+    live = [p for p in cands if _is_in_progress(p, now=now)]
     pool = live or cands
-    return max(pool, key=_freshness)
+
+    def rank(p: Path) -> tuple:
+        name = p.name
+        # Prefer true live runs, then challenger naming, then newest activity.
+        is_live = 1 if (live and p in live) else 0
+        is_challenger = 1 if ("challenger" in name or name.startswith("pi05-challenger")) else 0
+        # Deprioritize old incomplete epoch/step leftovers when a challenger is live.
+        is_stale_epoch = 1 if name.startswith(("epoch_", "step_")) else 0
+        return (is_live, is_challenger, -is_stale_epoch, _dir_activity_mtime(p))
+
+    return max(pool, key=rank)
 
 
 def env_of(suite: str) -> str:
@@ -112,58 +101,86 @@ def env_of(suite: str) -> str:
     return suite
 
 
+def _read_tail(path: Path, max_bytes: int = 256_000) -> str:
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as f:
+            if size > max_bytes:
+                f.seek(-max_bytes, os.SEEK_END)
+            return f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def collect_live(run_dir: Path) -> dict:
-    # Prefer finished task JSONs
     by_suite: dict[str, list[float]] = defaultdict(list)
     finished = 0
     successes = 0
     trials = 0
 
-    for f in sorted(glob.glob(str(run_dir / "results" / "*.json"))):
-        d = json.loads(Path(f).read_text())
-        suite = d.get("task_suite_name") or "unknown"
-        sr = float(d.get("success_rate") or 0.0)
-        by_suite[suite].append(sr)
-        finished += 1
-        successes += int(d.get("num_successes") or 0)
-        trials += int(d.get("num_trials") or 10)
-
-    # Also parse in-progress trials from logs (not yet written to results/)
-    # Track best (latest) success count per task label
-    live_task: dict[str, tuple[int, int]] = {}  # label -> (succ, seen_trials)
-    for log in glob.glob(str(run_dir / "logs" / "libero_*.log")):
-        text = Path(log).read_text(errors="replace")
-        for line in text.splitlines():
-            m = TRIAL_RE2.search(line)
-            if not m:
+    results_dir = run_dir / "results"
+    result_stems: set[str] = set()
+    if results_dir.is_dir():
+        for f in results_dir.glob("*.json"):
+            try:
+                d = json.loads(f.read_text())
+            except Exception:
                 continue
-            label = m.group("label")  # e.g. libero_10_object/task1
-            trial = int(m.group("trial"))
-            # parse "(X/Y successes so far)" if present
-            sm = re.search(r"\((\d+)/(\d+) successes so far\)", line)
-            if sm:
-                succ_so_far = int(sm.group(1))
-                seen = int(sm.group(2))
-            else:
-                outcome = m.group("outcome").lower()
-                prev = live_task.get(label, (0, 0))
-                succ_so_far = prev[0] + (1 if outcome == "success" else 0)
-                seen = trial
-            live_task[label] = (succ_so_far, seen)
+            suite = d.get("task_suite_name") or "unknown"
+            sr = float(d.get("success_rate") or 0.0)
+            by_suite[suite].append(sr)
+            finished += 1
+            successes += int(d.get("num_successes") or 0)
+            trials += int(d.get("num_trials") or 10)
+            result_stems.add(f.stem)
 
-    result_stems = {Path(f).stem for f in glob.glob(str(run_dir / "results" / "*.json"))}
+    # Parse only recently-touched worker logs; read tails only (fast under 20 workers).
+    live_task: dict[str, tuple[int, int]] = {}
+    logs_dir = run_dir / "logs"
+    if logs_dir.is_dir():
+        now = time.time()
+        log_files = []
+        for log in logs_dir.glob("libero_*.log"):
+            try:
+                mt = log.stat().st_mtime
+            except OSError:
+                continue
+            if mt < now - 600 and finished > 0:
+                # Skip cold logs when we already have finished tasks.
+                continue
+            log_files.append((mt, log))
+        log_files.sort(reverse=True)
+        for _, log in log_files[:24]:
+            text = _read_tail(log)
+            for line in text.splitlines():
+                m = TRIAL_RE2.search(line)
+                if not m:
+                    continue
+                label = m.group("label")
+                trial = int(m.group("trial"))
+                sm = re.search(r"\((\d+)/(\d+) successes so far\)", line)
+                if sm:
+                    succ_so_far = int(sm.group(1))
+                    seen = int(sm.group(2))
+                else:
+                    outcome = m.group("outcome").lower()
+                    prev = live_task.get(label, (0, 0))
+                    succ_so_far = prev[0] + (1 if outcome == "success" else 0)
+                    seen = trial
+                live_task[label] = (succ_so_far, seen)
 
     partial_succ = 0
     partial_seen = 0
+    in_progress = 0
     for label, (succ, seen) in live_task.items():
-        # label: libero_10_object/task1 -> suite libero_10_object
         suite = label.split("/")[0]
         tid_m = re.search(r"task(\d+)", label)
         tid = int(tid_m.group(1)) if tid_m else -1
         stem = f"{suite}_task{tid:02d}"
         if stem in result_stems or seen <= 0:
             continue
-        # unfinished task: fold partial success rate into live estimate
+        if 0 < seen < 10:
+            in_progress += 1
         partial_succ += succ
         partial_seen += seen
         by_suite[suite].append(succ / max(seen, 1))
@@ -175,15 +192,12 @@ def collect_live(run_dir: Path) -> dict:
     env_vals: dict[str, list[float]] = defaultdict(list)
     for suite, vals in by_suite.items():
         env_vals[env_of(suite)].extend(vals)
-
     env_means = {e: sum(v) / len(v) for e, v in env_vals.items() if v}
-
-    # Rough weighted estimate mirroring common libero_pro_custom_1 env set
-    # (equal weight over observed envs — honest partial, not final official score)
     est = sum(env_means.values()) / len(env_means) if env_means else live_rate
 
     return {
         "run_dir": str(run_dir),
+        "run_name": run_dir.name,
         "finished_tasks": finished,
         "total_tasks": 160,
         "finished_trials": trials,
@@ -193,7 +207,8 @@ def collect_live(run_dir: Path) -> dict:
         "estimate_score": est,
         "env_means": env_means,
         "suite_means": {s: sum(v) / len(v) for s, v in by_suite.items()},
-        "in_progress_tasks": sum(1 for _, (_, seen) in live_task.items() if 0 < seen < 10),
+        "in_progress_tasks": in_progress,
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
 
@@ -207,18 +222,65 @@ def load_king() -> float:
     return KING_DEFAULT
 
 
+def build_payload(run_dir: Path | None = None) -> dict:
+    root = run_dir or latest_challenger_run()
+    if root is None or not root.is_dir():
+        return {
+            "run_dir": None,
+            "finished_tasks": 0,
+            "total_tasks": 160,
+            "estimate_score": None,
+            "in_progress_tasks": 0,
+            "live": False,
+        }
+    stats = collect_live(root)
+    king = load_king()
+    need = king + 0.02
+    est = stats.get("estimate_score")
+    finished = int(stats.get("finished_tasks") or 0)
+    in_prog = int(stats.get("in_progress_tasks") or 0)
+    live = finished < 160 and (in_prog > 0 or (stats.get("live_trials") or 0) > 0 or _is_in_progress(root))
+    return {
+        **stats,
+        "king": king,
+        "required": need,
+        "delta_vs_king": (est - king) if est is not None else None,
+        "delta_vs_required": (est - need) if est is not None else None,
+        "above_bar": bool(est is not None and est >= need),
+        "live": live,
+        "progress_pct": min(99, int(round(finished / 160 * 100))) if finished < 160 else 100,
+    }
+
+
+def write_cache(payload: dict | None = None) -> dict:
+    payload = payload or build_payload()
+    CACHE_PATH.write_text(json.dumps(payload, indent=2))
+    return payload
+
+
+def read_cache(max_age_s: float = 8.0) -> dict | None:
+    if not CACHE_PATH.exists():
+        return None
+    try:
+        age = time.time() - CACHE_PATH.stat().st_mtime
+        if age > max_age_s:
+            return None
+        return json.loads(CACHE_PATH.read_text())
+    except Exception:
+        return None
+
+
 def render(stats: dict, *, king: float) -> str:
     need = king + 0.02
     rate = stats.get("live_rate")
     est = stats.get("estimate_score")
-    lines = []
-    lines.append("=" * 60)
-    lines.append(f"LIVE EVAL  {Path(stats['run_dir']).name}")
-    lines.append("=" * 60)
-    lines.append(
+    lines = [
+        "=" * 60,
+        f"LIVE EVAL  {Path(stats['run_dir']).name}",
+        "=" * 60,
         f"tasks finished : {stats['finished_tasks']}/{stats['total_tasks']}   "
-        f"in-progress: {stats['in_progress_tasks']}"
-    )
+        f"in-progress: {stats['in_progress_tasks']}",
+    ]
     if rate is not None:
         lines.append(
             f"trials so far  : {stats['live_successes']}/{stats['live_trials']}   "
@@ -242,6 +304,7 @@ def main():
     ap.add_argument("--run-dir", default="", help="Eval run directory (default: latest challenger)")
     ap.add_argument("--watch", type=float, default=0, help="Refresh every N seconds (0=once)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write-cache", action="store_true")
     args = ap.parse_args()
     run = Path(args.run_dir) if args.run_dir else latest_challenger_run()
     if not run or not run.is_dir():
@@ -249,8 +312,17 @@ def main():
     king = load_king()
     while True:
         stats = collect_live(run)
+        payload = {
+            **stats,
+            "king": king,
+            "required": king + 0.02,
+            "delta_vs_king": (stats["estimate_score"] - king) if stats.get("estimate_score") is not None else None,
+            "live": True,
+        }
+        if args.write_cache:
+            write_cache(payload)
         if args.json:
-            print(json.dumps({**stats, "king": king, "required": king + 0.02}, indent=2))
+            print(json.dumps(payload, indent=2))
         else:
             os.system("clear" if os.name != "nt" else "cls")
             print(render(stats, king=king))

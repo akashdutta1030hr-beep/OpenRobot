@@ -287,13 +287,18 @@ class AdoptPayload(BaseModel):
 
 
 @app.get("/api/king")
-async def get_king():
-    # Never block the asyncio loop on network — a hung fetch freezes the whole UI.
+async def get_king(background_tasks: BackgroundTasks, refresh: bool = False):
+    """Serve cached king instantly; refresh from API in background (or force with ?refresh=1)."""
+    cached = load_cached_king()
+    if cached and not refresh:
+        # Soft-refresh in background so UI polls never block on network.
+        background_tasks.add_task(asyncio.to_thread, fetch_live_king)
+        return cached
     try:
-        return await asyncio.to_thread(fetch_live_king)
+        return await asyncio.wait_for(asyncio.to_thread(fetch_live_king), timeout=3.0)
     except Exception as e:
-        cached = load_cached_king()
         if cached:
+            cached = dict(cached)
             cached["warning"] = f"live fetch failed: {e}"
             return cached
         raise HTTPException(status_code=502, detail=f"Could not fetch king: {e}")
@@ -325,8 +330,8 @@ async def get_harness():
 
 
 @app.post("/api/king/fetch")
-async def refresh_king():
-    return await get_king()
+async def refresh_king(background_tasks: BackgroundTasks):
+    return await get_king(background_tasks, refresh=True)
 
 
 @app.post("/api/king/download")
@@ -517,46 +522,37 @@ async def adopt_miner_as_mine(payload: AdoptPayload):
 
 @app.get("/api/live-score")
 async def live_score(run_dir: str | None = None):
-    """Partial real-eval score from task logs / finished result JSONs."""
+    """Partial real-eval score from task logs / finished result JSONs.
+
+    Prefer the cache written by live_score_watch (every ~5s). Recomputing
+    collect_live under 20 MuJoCo workers saturates the event loop and freezes
+    the dashboard, so we only rebuild when the cache is missing/very stale.
+    """
     try:
         from pathlib import Path
 
-        from live_eval_score import collect_live, latest_challenger_run, load_king
+        from live_eval_score import build_payload, read_cache, write_cache
+
+        # Fast path: read cache in-process (no thread pool) so UI never stalls.
+        if not run_dir:
+            cached = read_cache(max_age_s=20.0)
+            if cached is not None:
+                return cached
+            stale = read_cache(max_age_s=120.0)
+            if stale is not None:
+                return stale
 
         def _compute():
-            root = Path(run_dir) if run_dir else None
-            if root is None:
-                db = _load_db()
-                active = next((r for r in db.get("runs", []) if r.get("status") == "running"), None)
-                if active:
-                    import re as _re
+            if run_dir:
+                return write_cache(build_payload(Path(run_dir)))
+            return write_cache(build_payload())
 
-                    for line in reversed(active.get("logs") or []):
-                        m = _re.search(r"(/root/OpenRobot/tmp/real_eval_runs/[^\s/]+)", line)
-                        if m:
-                            root = Path(m.group(1))
-                            break
-                if root is None:
-                    root = latest_challenger_run()
-            if not root or not root.is_dir():
-                return None
-            stats = collect_live(root)
-            king = load_king()
-            need = king + 0.02
-            est = stats.get("estimate_score")
-            return {
-                **stats,
-                "king": king,
-                "required": need,
-                "delta_vs_king": (est - king) if est is not None else None,
-                "delta_vs_required": (est - need) if est is not None else None,
-                "above_bar": bool(est is not None and est >= need),
-            }
-
-        payload = await asyncio.to_thread(_compute)
-        if payload is None:
+        payload = await asyncio.wait_for(asyncio.to_thread(_compute), timeout=2.0)
+        if not payload or not payload.get("run_dir"):
             raise HTTPException(status_code=404, detail="No live eval run directory found")
         return payload
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=503, detail="live-score busy; retry shortly")
     except HTTPException:
         raise
     except Exception as e:

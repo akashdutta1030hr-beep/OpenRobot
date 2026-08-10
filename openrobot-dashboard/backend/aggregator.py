@@ -106,13 +106,22 @@ async def _get(
     *,
     api_key: str | None = None,
     params: dict | None = None,
+    optional: bool = False,
 ) -> Any:
     headers = {"Accept": "application/json"}
     if api_key:
         headers["X-API-Key"] = api_key
     url = path if path.startswith("http") else f"{settings.upstream_base}{path}"
-    resp = await client.get(url, headers=headers, params=params)
-    if resp.status_code == 404:
+    try:
+        resp = await client.get(url, headers=headers, params=params)
+    except Exception:
+        if optional:
+            return None
+        raise
+    if resp.status_code in {401, 403, 404, 502, 503, 504}:
+        if optional or resp.status_code == 404:
+            return None
+    if optional and resp.status_code >= 400:
         return None
     resp.raise_for_status()
     ctype = resp.headers.get("content-type", "")
@@ -358,6 +367,7 @@ def merge_miner_row(
     )
     hf_repo = (
         legacy.get("hf_repo_id")
+        or queue_task.get("hf_repo_id")
         or (v1.get("model") or {}).get("hf_repo")
         or (leaderboard_row.get("model") or {}).get("hf_repo")
         or rejection.get("hf_repo_id")
@@ -365,6 +375,7 @@ def merge_miner_row(
     )
     revision = (
         legacy.get("hf_commit")
+        or queue_task.get("hf_commit")
         or (v1.get("model") or {}).get("revision")
         or (leaderboard_row.get("model") or {}).get("revision")
         or rejection.get("hf_commit")
@@ -388,12 +399,25 @@ def merge_miner_row(
         or "unknown"
     )
     # Only mark rejected when there is no successful/scored queue/legacy record
+    _ok_statuses = {
+        "done",
+        "scored",
+        "champion",
+        "evaluated",
+        "evaluating",
+        "pending",
+    }
     if (
         rejection.get("reject_reason")
-        and status not in {"done", "scored", "champion", "evaluating", "pending"}
+        and status not in _ok_statuses
     ):
         status = "rejected"
-    elif rejection.get("reject_reason") and status in {"done", "scored", "champion"}:
+    elif rejection.get("reject_reason") and status in {
+        "done",
+        "scored",
+        "champion",
+        "evaluated",
+    }:
         # Keep scored status; surface reject history in logs only
         pass
     elif rejection.get("reject_reason") and not legacy and not queue_task:
@@ -453,14 +477,16 @@ def merge_miner_row(
         "done",
         "scored",
         "champion",
+        "evaluated",
     }
-    if status in {"failed", "rejected"}:
+    if status in {"failed", "eval_failed", "rejected"}:
         success = False
 
     duration_sec = (
         result.get("duration_sec")
         or (v1.get("result") or {}).get("duration_sec")
         or v1.get("eval_duration_sec")
+        or queue_task.get("evaltime")
     )
     scored_at = v1.get("scored_at") or legacy.get("scored_at") or result.get("scored_at")
     submitted_at = (
@@ -524,6 +550,8 @@ def merge_miner_row(
         "updated_at": updated_at,
         "created_at": legacy.get("created_at") or rejection.get("created_at") or queue_task.get("created_at"),
         "scored_at": scored_at_iso or (_iso(_parse_ts(scored_at)) if scored_at else None),
+        "queue_position": queue_task.get("queue_position"),
+        "evaltime_min": queue_task.get("evaltime"),
         "audit": audit,
         "logs": logs,
         "sim": (v1.get("environment") or {}).get("sim"),
@@ -559,18 +587,19 @@ async def build_dashboard(force: bool = False) -> dict:
             meta,
             bench_queue,
         ) = await asyncio.gather(
-            _get(client, "/health"),
+            _get(client, "/health", optional=True),
             _get(client, "/api/v1/rounds/current", api_key=api_key),
-            _get(client, "/api/v1/rounds", api_key=api_key, params={"limit": 20}),
+            _get(client, "/api/v1/rounds", api_key=api_key, params={"limit": 20}, optional=True),
             _get(client, "/api/v1/leaderboard", api_key=api_key, params={"limit": 100}),
             _get(client, "/api/v1/queue/status", api_key=api_key),
-            _get(client, "/api/weights", api_key=api_key),
-            _get(client, "/api/scores", api_key=api_key),
-            _get(client, "/api/rank", api_key=api_key),
-            _get(client, "/api/export", api_key=api_key),
-            _get(client, "/api/v1/scan-rejections"),
-            _get(client, "/api/v1/benchmark/meta", api_key=api_key),
-            _get(client, "/api/v1/benchmark/queue", api_key=api_key),
+            # Legacy endpoints may 401/502; never fail the whole dashboard on them.
+            _get(client, "/api/weights", api_key=api_key, optional=True),
+            _get(client, "/api/scores", api_key=api_key, optional=True),
+            _get(client, "/api/rank", api_key=api_key, optional=True),
+            _get(client, "/api/export", api_key=api_key, optional=True),
+            _get(client, "/api/v1/scan-rejections", optional=True),
+            _get(client, "/api/v1/benchmark/meta", api_key=api_key, optional=True),
+            _get(client, "/api/v1/benchmark/queue", api_key=api_key, optional=True),
         )
 
         weights = weights or {}
@@ -603,7 +632,7 @@ async def build_dashboard(force: bool = False) -> dict:
                 bag = by_id[tid]
                 bag.setdefault("rejection_history", []).append(rej)
                 qstatus = (bag.get("queue") or {}).get("status") or (bag.get("legacy") or {}).get("status")
-                if qstatus in {None, "failed", "rejected", "unknown", "pending"}:
+                if qstatus in {None, "failed", "eval_failed", "rejected", "unknown", "pending"}:
                     bag["rejection"] = rej
             else:
                 rid = f"rejected_{rej.get('id')}"
@@ -659,7 +688,7 @@ async def build_dashboard(force: bool = False) -> dict:
             # If this rejection was history-only, don't force rejected status again
             if bag.get("rejection") is None and rejection_payload and row.get("status") == "rejected":
                 qstatus = (bag.get("queue") or {}).get("status") or (bag.get("legacy") or {}).get("status")
-                if qstatus in {"done", "scored", "champion", "evaluating", "pending", "failed"}:
+                if qstatus in {"done", "scored", "champion", "evaluated", "evaluating", "pending", "failed", "eval_failed"}:
                     row["status"] = qstatus
                     row["reject_reason"] = None
                     # keep timestamp fields from history
@@ -668,17 +697,23 @@ async def build_dashboard(force: bool = False) -> dict:
         def sort_key(m: dict) -> tuple:
             status_rank = {
                 "champion": 0,
+                "evaluated": 1,
                 "done": 1,
                 "scored": 1,
                 "evaluating": 2,
                 "pending": 3,
-                "failed": 4,
-                "rejected": 5,
-                "unknown": 6,
+                "local": 4,
+                "failed": 5,
+                "eval_failed": 5,
+                "rejected": 6,
+                "unknown": 7,
             }.get(str(m.get("status")), 9)
+            # Pending queue: sort by queue_position ascending when present
+            qpos = m.get("queue_position")
+            qpos_v = int(qpos) if isinstance(qpos, (int, float)) else 10_000
             score = m.get("avg_score")
             score_v = -float(score) if isinstance(score, (int, float)) else 1.0
-            return (status_rank, score_v, m.get("submitted_at") or "")
+            return (status_rank, qpos_v, score_v, m.get("submitted_at") or "")
 
         miners.sort(key=sort_key)
 

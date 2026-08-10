@@ -1,0 +1,21 @@
+{
+  "hotkey_ss58": "5C7kWfYtVgdECuhhYxZi2ztFchfuGsCQ8wPccrYCajB9yNdq",
+  "hotkey_tail": "crYCajB9yNdq",
+  "hotkey_name": "aiu23",
+  "coldkey": "ai",
+  "hf_user": "joseneto023dev",
+  "hf_repo_id": "joseneto023dev/pi05-crYCajB9yNdq",
+  "hf_repo_url": "https://huggingface.co/joseneto023dev/pi05-crYCajB9yNdq",
+  "hf_commit": "54dc1a5588b1697c9ab610dbb488dd065e2af832",
+  "hf_tree_url": "https://huggingface.co/joseneto023dev/pi05-crYCajB9yNdq/tree/54dc1a5588b1697c9ab610dbb488dd065e2af832",
+  "protocol_ok": true,
+  "model_name": "pi05-crYCajB9yNdq",
+  "local_model_dir": "/root/OpenRobot/tmp/pi05-king-kyleab-selective-30",
+  "soup_alpha": 0.3,
+  "notes": [
+    "Hotkey aiu23: 5C7kWfYtVgdECuhhYxZi2ztFchfuGsCQ8wPccrYCajB9yNdq",
+    "Selective King+Kyleab soup alpha=0.3",
+    "Protocol repo: joseneto023dev/pi05-crYCajB9yNdq",
+    "Commit: 54dc1a5588b1697c9ab610dbb488dd065e2af832"
+  ]
+}

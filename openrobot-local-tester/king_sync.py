@@ -601,6 +601,8 @@ def discover_models() -> list[dict[str, Any]]:
         ("/root/OpenRobot/tmp/robot_train_vla_miner_v14", "Fine_Tune_v14"),
         ("/root/OpenRobot/tmp/robot_train_vla_miner_v15", "Fine_Tune_v15"),
         ("/root/OpenRobot/tmp/robot_train_vla_miner_v16", "Fine_Tune_v16"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v17", "Fine_Tune_v17"),
+        ("/root/OpenRobot/tmp/robot_train_vla_miner_v18", "Fine_Tune_v18"),
         ("/root/OpenRobot/tmp/robot_train_real_v1", "Real-pipeline FT"),
         ("/root/OpenRobot/tmp/robot_train_real_v2", "Real_FT_v2 (weak-suite)"),
         ("/root/OpenRobot/tmp/robot_train_real_v3", "Fine_Tune_real_v3"),
@@ -641,6 +643,8 @@ def discover_models() -> list[dict[str, Any]]:
         ("pi05-challenger-v14", "Fine_Tune_v14"),
         ("pi05-challenger-v15", "Fine_Tune_v15"),
         ("pi05-challenger-v16", "Fine_Tune_v16"),
+        ("pi05-challenger-v17", "Fine_Tune_v17"),
+        ("pi05-challenger-v18", "Fine_Tune_v18"),
         ("pi05-challenger-real-v4", "Fine_Tune_real_v4"),
     ):
         build_dir = f"/root/OpenRobot/tmp/{build_id}"

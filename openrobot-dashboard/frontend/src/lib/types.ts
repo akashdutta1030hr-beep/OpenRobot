@@ -51,6 +51,8 @@ export type MinerRow = {
   submitted_at?: string | null;
   updated_at?: string | null;
   created_at?: string | null;
+  queue_position?: number | null;
+  evaltime_min?: number | null;
   audit: {
     score_json_url?: string;
     logs_url?: string;

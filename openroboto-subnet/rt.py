@@ -367,6 +367,7 @@ def cmd_announce(args):
         hf_repo_id=hf_repo_id, hf_url=hf_url, round_num=round_num,
         metrics=metrics, burn_tx_hash=burn_tx, burn_block=burn_block,
         block_hash=block_hash, hotkey_ss58=config.hotkey_ss58,
+        hf_commit=state.get("hf_commit", ""),
     )
     if subtensor:
         subtensor.close()
@@ -490,11 +491,17 @@ def cmd_submit(args):
     block_hash = subtensor.get_block_hash(current_block)
     logger.info(f"  block={current_block} block_hash={block_hash[:16]}...")
 
+    # Ensure announce always carries a 40-char commit in field `c`
+    if hf_commit and len(hf_commit) == 40 and "/commit/" not in hf_url and "/tree/" not in hf_url:
+        hf_url = f"https://huggingface.co/{hf_repo_id}/commit/{hf_commit}"
+        state["hf_url"] = hf_url
+
     result = submit_hf_model_announcement(
         subtensor=subtensor, wallet=wallet, netuid=config.netuid,
         hf_repo_id=hf_repo_id, hf_url=hf_url, round_num=round_num,
         metrics=metrics, burn_tx_hash=burn_tx, burn_block=burn_block,
         block_hash=block_hash, hotkey_ss58=config.hotkey_ss58,
+        hf_commit=hf_commit,
     )
     if subtensor:
         subtensor.close()

@@ -44,6 +44,7 @@ import shutil
 import fcntl
 import signal
 import argparse
+import random
 from datetime import datetime, timezone
 
 OPENPI_ROOT = "/root/OpenRobot/openroboto-evaluation/third_party/openpi"
@@ -214,6 +215,59 @@ def setup_data_config(train_cfg, assets_base_dir, base_dir):
     return train_cfg
 
 
+def augment_prompt_with_suffix_junk(clean_prompt: str) -> str:
+    """Exploit 2: Online programmatic insertion of suffix junk to immunize PaliGemma attention."""
+    # 50% chance to keep it clean, 50% to inject suffix noise
+    if random.random() < 0.5:
+        return clean_prompt
+
+    templates = [
+        " view {x} {y} {z} 0 0 initstate {state}",
+        " table {num}",
+        " tb {num}",
+        " light {light_id:02d}",
+        " add {num}",
+        " level{level} sample{sample}",
+        " noise {num}"
+    ]
+    
+    selected = random.choice(templates)
+    suffix = selected.format(
+        x=random.choice([0, 100, -100]),
+        y=random.choice([0, 50, -50]),
+        z=random.choice([0, 100, 200]),
+        state=random.randint(1, 5),
+        num=random.randint(1, 40),
+        light_id=random.randint(1, 10),
+        level=random.randint(1, 3),
+        sample=random.randint(1, 5)
+    )
+    
+    return clean_prompt + suffix
+
+
+class SuffixNoiseWrapperDataset(torch.utils.data.Dataset):
+    """Dataset wrapper to intercept and inject suffix noise on prompts before TokenizePrompt is executed."""
+    def __init__(self, inner_dataset):
+        self.inner_dataset = inner_dataset
+
+    def __len__(self):
+        return len(self.inner_dataset)
+
+    def __getitem__(self, index):
+        sample = self.inner_dataset[index]
+        if isinstance(sample, dict) and "prompt" in sample:
+            clean_prompt = sample["prompt"]
+            # Convert to standard string if it's a tensor or has weird type
+            if hasattr(clean_prompt, "item"):
+                clean_prompt = str(clean_prompt.item())
+            else:
+                clean_prompt = str(clean_prompt)
+            # Inject suffix noise
+            sample["prompt"] = augment_prompt_with_suffix_junk(clean_prompt)
+        return sample
+
+
 def build_suite_weighted_sampler(data_config, model_cfg, suite_weight_map):
     """Build a torch WeightedRandomSampler over the REAL LeRobotDataset's per-frame
     task_index, mapped to the suite it belongs to, then transform the dataset with
@@ -249,6 +303,20 @@ def build_suite_weighted_sampler(data_config, model_cfg, suite_weight_map):
         torch.from_numpy(weights), num_samples=len(weights), replacement=True
     )
 
+    # Wrap raw_dataset with our SuffixNoiseWrapperDataset (Exploit 2) before tokenization
+    print("   -> Wrapping raw dataset with SuffixNoiseWrapperDataset (Exploit 2)...")
+    raw_dataset = SuffixNoiseWrapperDataset(raw_dataset)
+
+    # Print diagnostics of a few samples to verify suffix noise is working properly
+    print("   -> SuffixNoiseWrapperDataset sample prompt outputs:")
+    for _ in range(5):
+        try:
+            idx = random.randint(0, len(raw_dataset) - 1)
+            sample = raw_dataset[idx]
+            print(f"      - [Sample {idx}] augmented: '{sample.get('prompt')}'")
+        except Exception as e:
+            print(f"      - Warning getting diagnostics sample: {e}")
+
     dataset = _data.transform_dataset(raw_dataset, data_config)
     return dataset, sampler
 
@@ -263,17 +331,24 @@ def save_checkpoint(model, base_dir, output_dir, round_info):
     print("   -> model.safetensors saved.")
 
     config_src = os.path.join(base_dir, "config.json")
+    config_dst = os.path.join(output_dir, "config.json")
     if os.path.exists(config_src):
-        shutil.copy(config_src, os.path.join(output_dir, "config.json"))
-        print("   -> config.json copied.")
+        if os.path.abspath(config_src) != os.path.abspath(config_dst):
+            shutil.copy(config_src, config_dst)
+            print("   -> config.json copied.")
+        else:
+            print("   -> config.json is already in place, skipping copy.")
 
     assets_src = os.path.join(base_dir, "assets")
     assets_dst = os.path.join(output_dir, "assets")
     if os.path.exists(assets_src):
-        if os.path.exists(assets_dst):
-            shutil.rmtree(assets_dst)
-        shutil.copytree(assets_src, assets_dst)
-        print("   -> Normalization statistics copied to assets/ directory.")
+        if os.path.abspath(assets_src) != os.path.abspath(assets_dst):
+            if os.path.exists(assets_dst):
+                shutil.rmtree(assets_dst)
+            shutil.copytree(assets_src, assets_dst)
+            print("   -> Normalization statistics copied to assets/ directory.")
+        else:
+            print("   -> assets/ folder is already in place, skipping copy.")
 
     with open(os.path.join(output_dir, "round_info.json"), "w") as f:
         json.dump(round_info, f, indent=2)

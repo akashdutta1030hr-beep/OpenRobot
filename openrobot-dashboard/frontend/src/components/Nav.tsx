@@ -9,12 +9,13 @@ export type AppView =
   | "mine"
   | "settings";
 
+/** Primary nav aligned with openroboto.ai: Dashboard · Benchmark · Queue · Data Pool */
 const NAV: { id: AppView; label: string; hint: string }[] = [
-  { id: "overview", label: "Overview", hint: "Round pulse" },
-  { id: "miners", label: "Miners", hint: "All submissions" },
+  { id: "overview", label: "Dashboard", hint: "Round pulse" },
+  { id: "miners", label: "Benchmark", hint: "Leaderboard / miners" },
+  { id: "queue", label: "Queue", hint: "Evaluation queue" },
+  { id: "dataset", label: "Data Pool", hint: "Train / val" },
   { id: "weights", label: "Weights", hint: "Emission map" },
-  { id: "dataset", label: "Dataset", hint: "Train / val" },
-  { id: "queue", label: "Queue", hint: "Status board" },
   { id: "mine", label: "My Miner", hint: "Pinned hotkey" },
   { id: "settings", label: "Settings", hint: "Preferences" },
 ];
@@ -51,6 +52,15 @@ export function TopNav({
             </button>
           );
         })}
+        <a
+          className="nav-item nav-ext"
+          href="https://www.openroboto.ai/"
+          target="_blank"
+          rel="noreferrer"
+          title="Official docs / site"
+        >
+          <span className="nav-label">Docs</span>
+        </a>
       </nav>
       {right ? <div className="nav-right">{right}</div> : null}
     </div>

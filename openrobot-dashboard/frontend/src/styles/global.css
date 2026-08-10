@@ -1,10 +1,10 @@
 :root {
-  --bg0: #0b1110;
-  --bg1: #121a18;
-  --bg2: #182420;
-  --bg3: #22332d;
+  --bg0: #0a1210;
+  --bg1: #101a17;
+  --bg2: #16231e;
+  --bg3: #1e322b;
   --line: rgba(180, 220, 190, 0.12);
-  --text: #e8f2ec;
+  --text: #eaf6ef;
   --muted: #8aa195;
   --signal: #b8f24a;
   --signal-dim: rgba(184, 242, 74, 0.14);
@@ -12,9 +12,9 @@
   --danger: #ff6b5a;
   --ok: #3dd68c;
   --info: #6ec8ff;
-  --champ: #ffd36a;
-  --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
-  --radius: 18px;
+  --champ: #d4f56a;
+  --shadow: 0 16px 44px rgba(0, 0, 0, 0.38);
+  --radius: 16px;
   --font-display: "Sora", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
@@ -33,10 +33,12 @@ body {
   margin: 0;
   color: var(--text);
   font-family: var(--font-display);
-  background:
-    radial-gradient(1200px 600px at 10% -10%, rgba(184, 242, 74, 0.12), transparent 55%),
-    radial-gradient(900px 500px at 100% 0%, rgba(110, 200, 255, 0.08), transparent 50%),
-    linear-gradient(180deg, #0d1513 0%, #0b1110 40%, #0a100f 100%);
+  background-color: #0b1311;
+  background-image:
+    radial-gradient(ellipse 65% 42% at 12% -6%, rgba(184, 242, 74, 0.16), transparent 58%),
+    radial-gradient(ellipse 55% 38% at 92% 4%, rgba(61, 214, 140, 0.1), transparent 55%),
+    radial-gradient(ellipse 40% 30% at 50% 100%, rgba(184, 242, 74, 0.05), transparent 60%);
+  background-attachment: fixed;
 }
 
 button,
@@ -185,9 +187,9 @@ a {
 .brand-orb {
   width: 14px;
   height: 14px;
-  border-radius: 4px;
-  background: var(--signal);
-  box-shadow: 0 0 0 6px var(--signal-dim);
+  border-radius: 5px;
+  background: linear-gradient(135deg, #e8ff9a 0%, var(--signal) 45%, #3dd68c 100%);
+  box-shadow: 0 0 0 5px var(--signal-dim), 0 0 18px rgba(184, 242, 74, 0.35);
   animation: pulse 2.4s ease-in-out infinite;
 }
 
@@ -239,11 +241,22 @@ a {
   background: var(--bg3);
 }
 
+.btn:focus-visible,
+.nav-item:focus-visible,
+.toggle-chip:focus-visible,
+.queue-card:focus-visible,
+.action-card:focus-visible,
+.seg-btn:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
 .btn.primary {
-  background: var(--signal);
+  background: linear-gradient(135deg, #d4ff6a, var(--signal));
   color: #10200c;
   border-color: transparent;
   font-weight: 600;
+  box-shadow: 0 8px 24px rgba(184, 242, 74, 0.22);
 }
 
 .btn.primary:hover {
@@ -292,12 +305,12 @@ a {
 }
 
 .panel {
-  background: rgba(18, 26, 24, 0.9);
+  background: rgba(16, 26, 23, 0.88);
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) + 4px);
   overflow: hidden;
   box-shadow: var(--shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
 }
 
 .panel-head {
@@ -441,13 +454,15 @@ tr.mine {
 
 .pill.champion,
 .pill.done,
-.pill.scored {
+.pill.scored,
+.pill.evaluated {
   background: rgba(61, 214, 140, 0.12);
   color: var(--ok);
   border-color: rgba(61, 214, 140, 0.25);
 }
 
 .pill.failed,
+.pill.eval_failed,
 .pill.rejected {
   background: rgba(255, 107, 90, 0.12);
   color: var(--danger);
@@ -456,7 +471,8 @@ tr.mine {
 
 .pill.pending,
 .pill.evaluating,
-.pill.unknown {
+.pill.unknown,
+.pill.local {
   background: rgba(240, 180, 41, 0.12);
   color: var(--amber);
   border-color: rgba(240, 180, 41, 0.25);
@@ -565,12 +581,35 @@ tr.mine {
   padding: 28px 12px;
   text-align: center;
   color: var(--muted);
+  font-size: 0.85rem;
+  border: 1px dashed rgba(180, 220, 190, 0.18);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.15);
 }
 
 .loading {
   padding: 80px 20px;
   text-align: center;
   color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.loading::before {
+  content: "";
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(184, 242, 74, 0.2);
+  border-top-color: var(--signal);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .error-banner {
@@ -772,7 +811,7 @@ tr.mine {
 
 .stat:hover {
   transform: translateY(-2px);
-  border-color: rgba(184, 242, 74, 0.35);
+  border-color: rgba(184, 242, 74, 0.4);
 }
 
 .panel {
@@ -837,9 +876,9 @@ tr.active .time-relative {
   margin: 0 0 18px;
   padding: 8px;
   border-radius: 18px;
-  background: rgba(12, 18, 16, 0.72);
+  background: rgba(12, 20, 17, 0.82);
   border: 1px solid var(--line);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
   position: sticky;
   top: 8px;
   z-index: 20;
@@ -871,8 +910,9 @@ tr.active .time-relative {
 
 .nav-item.active {
   color: #10200c;
-  background: var(--signal);
+  background: linear-gradient(135deg, #d4ff6a, var(--signal));
   font-weight: 600;
+  box-shadow: 0 6px 18px rgba(184, 242, 74, 0.2);
 }
 
 .nav-count {
@@ -887,7 +927,11 @@ tr.active .time-relative {
 }
 
 .nav-item.active .nav-count {
-  background: rgba(16, 32, 12, 0.18);
+  background: rgba(16, 32, 12, 0.2);
+}
+
+.nav-ext {
+  text-decoration: none;
 }
 
 .nav-right {
@@ -1072,7 +1116,7 @@ tr.active .time-relative {
 }
 
 .queue-card:hover {
-  border-color: rgba(184, 242, 74, 0.4);
+  border-color: rgba(184, 242, 74, 0.45);
   background: var(--bg2);
 }
 
@@ -1094,6 +1138,104 @@ tr.active .time-relative {
   margin-top: 4px;
   font-size: 0.82rem;
 }
+
+.queue-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 18px 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(120deg, rgba(184, 242, 74, 0.08), transparent 42%),
+    rgba(16, 26, 23, 0.75);
+}
+
+.queue-title {
+  margin: 0 0 6px;
+  font-size: 1.35rem;
+}
+
+.queue-columns-v2 {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.queue-pos {
+  display: inline-block;
+  margin-right: 8px;
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.queue-repo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-card-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.7rem;
+}
+
+.queue-reject {
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.champ-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(184, 242, 74, 0.4);
+  background: rgba(184, 242, 74, 0.12);
+  color: var(--signal);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: 0 0 0 1px rgba(184, 242, 74, 0.06);
+}
+
+.champ-badge:hover {
+  background: rgba(184, 242, 74, 0.2);
+  border-color: rgba(184, 242, 74, 0.55);
+}
+
+.accent-stat .value {
+  color: var(--signal);
+}
+
+.chip.accent {
+  color: var(--signal);
+  border-color: rgba(184, 242, 74, 0.4);
+  background: rgba(184, 242, 74, 0.1);
+}
+
+.chip.ok {
+  color: var(--ok);
+  border-color: rgba(61, 214, 140, 0.35);
+  background: rgba(61, 214, 140, 0.08);
+}
+
+.chip.danger {
+  color: var(--danger);
+  border-color: rgba(255, 107, 90, 0.35);
+  background: rgba(255, 107, 90, 0.08);
+}
+
+
 
 .density-compact .panel-body {
   padding: 10px 12px 12px;

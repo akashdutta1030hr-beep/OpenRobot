@@ -251,6 +251,7 @@ def submit_hf_model_announcement(
     burn_block: int = 0,
     block_hash: str = "",
     hotkey_ss58: str = "",
+    hf_commit: str = "",
 ) -> dict:
     """Submit HF model address to chain after training completes. Returns {ok, extrinsic_hash, block_height, extrinsic_ref, fee_tao}."""
     logger.info(f"[submit_hf_model_announcement] START | repo={hf_repo_id} round={round_num}")
@@ -260,9 +261,25 @@ def submit_hf_model_announcement(
         hotkey_ss58 = wallet.hotkey.ss58_address
         logger.info(f"[submit_hf_model_announcement] Resolved hotkey SS58: {hotkey_ss58[:16]}...")
 
-    hf_commit = ""
-    if "/commit/" in hf_url:
-        hf_commit = hf_url.split("/commit/")[1][:40]
+    # Resolve HF commit SHA for field `c`. Empty `c` makes backend eval fail.
+    # Priority: explicit arg → /commit/ or /tree/ in URL → metrics fallback.
+    resolved_commit = (hf_commit or "").strip()
+    if len(resolved_commit) != 40:
+        resolved_commit = ""
+        for marker in ("/commit/", "/tree/"):
+            if marker in (hf_url or ""):
+                resolved_commit = hf_url.split(marker, 1)[1][:40]
+                break
+    if len(resolved_commit) != 40 and isinstance(metrics, dict):
+        maybe = str(metrics.get("hf_commit") or metrics.get("commit") or "").strip()
+        if len(maybe) == 40:
+            resolved_commit = maybe
+    if len(resolved_commit) != 40:
+        logger.error(
+            "❌ HF commit SHA missing/invalid — announce would set c=\"\". "
+            "Pass hf_commit= or use hf_url containing /commit/<40-hex-sha>."
+        )
+        return {"ok": False, "error": "hf_commit missing"}
 
     # Store all fields in full JSON format. Fits within Data::BigRaw (512 bytes limit).
     # s = hotkey SS58 address (full)
@@ -275,7 +292,7 @@ def submit_hf_model_announcement(
     data = {
         "s": hotkey_ss58,
         "h": block_hash[2:] if block_hash.startswith("0x") else block_hash,
-        "c": hf_commit,
+        "c": resolved_commit,
         "r": round_num,
         "i": hf_repo_id,
         "b": burn_tx_hash[2:] if burn_tx_hash.startswith("0x") else burn_tx_hash,
@@ -285,7 +302,7 @@ def submit_hf_model_announcement(
     data_str = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
     data_bytes = data_str.encode("utf-8")
 
-    logger.info(f"📡 HF Model on-chain: {hf_repo_id} commit={hf_commit[:8] if hf_commit else '?'} "
+    logger.info(f"📡 HF Model on-chain: {hf_repo_id} commit={resolved_commit[:8]} "
                 f"data_size={len(data_bytes)} bytes (BigRaw limit, full JSON)")
 
     result = _submit_commitment(subtensor, wallet, netuid, data_bytes)

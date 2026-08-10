@@ -231,21 +231,32 @@ export default function App() {
         <div className="brand">
           <div className="brand-mark">
             <span className="brand-orb" />
-            <h1>OpenRobot Dashboard</h1>
+            <h1>OpenRobot</h1>
           </div>
           <p>
-            Local mining command center for OpenRoboto netuid 80 — navigate miners, weights,
-            datasets, and your pinned submission.
+            Mining command center for netuid 80 — queue, benchmark, and your pinned miner in one place.
           </p>
         </div>
         <div className="top-actions">
+          {data?.round?.champion ? (
+            <a
+              className="champ-badge"
+              href="https://www.openroboto.ai/#/benchmark"
+              target="_blank"
+              rel="noreferrer"
+              title={data.round.champion.model_name || data.round.champion.miner_name || "champion"}
+            >
+              Champion {Number(data.round.champion.score).toFixed(3)}
+              {data.round.status ? ` · ${data.round.status}` : ""}
+            </a>
+          ) : null}
           <ToggleChip active={autoRefresh} onClick={() => setAutoRefresh((v) => !v)}>
             Auto-refresh {autoRefresh ? "ON" : "OFF"}
           </ToggleChip>
-          <a className="btn" href="https://www.openroboto.ai/#/benchmark" target="_blank" rel="noreferrer">
-            Official site
+          <a className="btn" href="https://www.openroboto.ai/#/queue" target="_blank" rel="noreferrer">
+            Official queue
           </a>
-          <a className="btn" href="https://api.openroboto.ai/api/v1/leaderboard" target="_blank" rel="noreferrer">
+          <a className="btn" href="https://api.openroboto.ai/api/v1/queue/status" target="_blank" rel="noreferrer">
             Live API
           </a>
           <button className="btn primary" onClick={() => refresh(true)} disabled={loading}>
@@ -260,7 +271,8 @@ export default function App() {
         counts={{
           miners: data?.stats.miner_rows,
           weights: data?.stats.weights_assigned,
-          queue: data?.stats.rejection_total,
+          queue:
+            (data?.queue_summary?.pending ?? 0) + (data?.queue_summary?.evaluating ?? 0),
           mine: mineRow ? "★" : "—",
         }}
         right={
@@ -274,7 +286,7 @@ export default function App() {
 
       {data ? (
         <>
-          {(view === "overview" || view === "miners") && <OverviewCards data={data} />}
+          {(view === "overview" || view === "miners" || view === "queue") && <OverviewCards data={data} />}
 
           {view === "overview" && (
             <div className="overview-grid">
@@ -301,7 +313,7 @@ export default function App() {
                   </button>
                   <button type="button" className="action-card" onClick={() => changeView("queue")}>
                     <strong>Open queue board</strong>
-                    <span className="muted">status columns + reject reasons</span>
+                    <span className="muted">waiting queue · position · ETA</span>
                   </button>
                   <button type="button" className="action-card" onClick={() => changeView("weights")}>
                     <strong>Inspect weights</strong>
@@ -340,11 +352,14 @@ export default function App() {
                     </div>
                   </div>
                   <div className="chip-row" style={{ marginTop: 12 }}>
-                    <button type="button" className="btn" onClick={() => { setStatusFilter("done"); changeView("miners"); }}>
-                      Show done
+                    <button type="button" className="btn" onClick={() => { setStatusFilter("evaluated"); changeView("miners"); }}>
+                      Show evaluated
                     </button>
-                    <button type="button" className="btn" onClick={() => { setStatusFilter("failed"); changeView("miners"); }}>
-                      Show failed
+                    <button type="button" className="btn" onClick={() => { setStatusFilter("pending"); changeView("miners"); }}>
+                      Show pending
+                    </button>
+                    <button type="button" className="btn" onClick={() => { setStatusFilter("eval_failed"); changeView("miners"); }}>
+                      Show eval_failed
                     </button>
                     <button type="button" className="btn" onClick={() => { setStatusFilter("rejected"); changeView("miners"); }}>
                       Show rejected
