@@ -1,36 +1,31 @@
 {
-  "run_dir": "/root/OpenRobot/tmp/real_eval_runs/swordswoman__pi05-hrqtgTTmbzbc@6387109275e5_libero_pro_20260810T145321Z",
-  "run_name": "swordswoman__pi05-hrqtgTTmbzbc@6387109275e5_libero_pro_20260810T145321Z",
-  "finished_tasks": 77,
+  "run_dir": "/root/OpenRobot/tmp/real_eval_runs/pi05-challenger-lora-v1_libero_pro_20260810T141349Z",
+  "run_name": "pi05-challenger-lora-v1_libero_pro_20260810T141349Z",
+  "finished_tasks": 38,
   "total_tasks": 160,
-  "finished_trials": 770,
-  "live_trials": 829,
-  "live_successes": 555,
-  "live_rate": 0.669481302774427,
-  "estimate_score": 0.7545238095238095,
+  "finished_trials": 380,
+  "live_trials": 380,
+  "live_successes": 208,
+  "live_rate": 0.5473684210526316,
+  "estimate_score": 0.7611111111111111,
   "env_means": {
-    "libero_goal": 0.7321428571428571,
-    "libero_10": 0.5599999999999999,
-    "libero_object": 0.9714285714285714
+    "libero_10": 0.5222222222222223,
+    "libero_goal": 1.0
   },
   "suite_means": {
-    "libero_goal_lan": 1.0,
-    "libero_10_swap": 0.24,
-    "libero_10_lan": 0.9800000000000001,
-    "libero_10_task": 0.39,
-    "libero_goal_object": 0.95,
-    "libero_10_object": 0.63,
-    "libero_goal_swap": 0.26,
-    "libero_goal_task": 0.7185714285714286,
-    "libero_object_object": 0.9714285714285714
+    "libero_10_swap": 0.16999999999999998,
+    "libero_10_lan": 0.86,
+    "libero_10_object": 0.6,
+    "libero_10_task": 0.4166666666666667,
+    "libero_goal_object": 1.0
   },
-  "in_progress_tasks": 10,
-  "updated_at": "2026-08-10T15:57:04Z",
+  "in_progress_tasks": 0,
+  "updated_at": "2026-08-10T17:00:04Z",
   "king": 0.8048,
   "required": 0.8248,
-  "delta_vs_king": -0.050276190476190474,
-  "delta_vs_required": -0.07027619047619049,
+  "delta_vs_king": -0.04368888888888889,
+  "delta_vs_required": -0.0636888888888889,
   "above_bar": false,
   "live": true,
-  "progress_pct": 48
+  "progress_pct": 24
 }

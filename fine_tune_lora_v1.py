@@ -106,6 +106,24 @@ def parse_args():
         default="libero_10=3.0,libero_goal=2.0,libero_spatial=1.5,libero_object=0.8",
         help="Suite oversampling weights (king-weakness focused defaults)",
     )
+    p.add_argument(
+        "--repo-id",
+        type=str,
+        default="physical-intelligence/libero",
+        help="Primary LeRobot dataset repo_id (official LIBERO by default)",
+    )
+    p.add_argument(
+        "--extra-repo-id",
+        type=str,
+        default="",
+        help="Optional second LeRobot dataset (e.g. local/libero_pro_swap_success)",
+    )
+    p.add_argument(
+        "--extra-weight",
+        type=float,
+        default=3.0,
+        help="Relative sampling mass for --extra-repo-id vs primary (higher = more swap demos)",
+    )
     p.add_argument("--lora-r", type=int, default=16)
     p.add_argument("--lora-alpha", type=int, default=0, help="Default 2*r when 0")
     p.add_argument("--lora-dropout", type=float, default=0.05)
@@ -116,26 +134,83 @@ def parse_args():
     return p.parse_args()
 
 
+def _make_data_config(train_cfg, model_cfg, repo_id: str):
+    import dataclasses
+
+    data_factory = dataclasses.replace(train_cfg.data, repo_id=repo_id)
+    # Keep norm stats asset_id on physical-intelligence/libero (king-compatible)
+    if getattr(data_factory, "assets", None) is not None:
+        assets = dataclasses.replace(
+            data_factory.assets,
+            asset_id=data_factory.assets.asset_id or "physical-intelligence/libero",
+        )
+        data_factory = dataclasses.replace(data_factory, assets=assets)
+    return data_factory.create(train_cfg.assets_dirs, model_cfg)
+
+
 def build_suite_weighted_sampler_clean(data_config, model_cfg, suite_weight_map):
-    """Weighted sampler over official LIBERO — no suffix-prompt wrapping."""
+    """Weighted sampler over a LeRobot LIBERO-schema dataset — no suffix-prompt wrapping."""
     raw_dataset = _data.create_torch_dataset(data_config, model_cfg.action_horizon, model_cfg)
     inner = getattr(raw_dataset, "_dataset", raw_dataset)
-    task_indices = np.asarray([int(t) for t in inner.hf_dataset["task_index"]])
-    suites = np.array([task_index_to_suite(t) for t in task_indices])
-    suite_counts = {s: int((suites == s).sum()) for s in sorted(set(suites))}
-    weights = np.array(
-        [suite_weight_map.get(s, 1.0) / max(1, suite_counts[s]) for s in suites], dtype=np.float64
-    )
-    total_w = sum(suite_weight_map.get(s, 1.0) for s in suite_counts)
-    share = {s: round(100.0 * suite_weight_map.get(s, 1.0) / total_w, 1) for s in suite_counts}
-    print(f"   -> Real dataset frame counts by suite: {suite_counts}")
-    print(f"   -> Suite weights: {suite_weight_map}")
-    print(f"   -> Effective per-step sampling share (%): {share}")
+    # Prefer task_index column when present (official LIBERO); else uniform weights
+    try:
+        task_indices = np.asarray([int(t) for t in inner.hf_dataset["task_index"]])
+        suites = np.array([task_index_to_suite(t) for t in task_indices])
+        suite_counts = {s: int((suites == s).sum()) for s in sorted(set(suites))}
+        weights = np.array(
+            [suite_weight_map.get(s, 1.0) / max(1, suite_counts[s]) for s in suites], dtype=np.float64
+        )
+        total_w = sum(suite_weight_map.get(s, 1.0) for s in suite_counts)
+        share = {s: round(100.0 * suite_weight_map.get(s, 1.0) / total_w, 1) for s in suite_counts}
+        print(f"   -> Dataset frame counts by suite: {suite_counts}")
+        print(f"   -> Suite weights: {suite_weight_map}")
+        print(f"   -> Effective per-step sampling share (%): {share}")
+    except Exception as e:
+        print(f"   -> No task_index suite map ({e}); using uniform per-frame weights")
+        weights = np.ones(len(raw_dataset), dtype=np.float64) / max(1, len(raw_dataset))
+
     sampler = torch.utils.data.WeightedRandomSampler(
         torch.from_numpy(weights), num_samples=len(weights), replacement=True
     )
     dataset = _data.transform_dataset(raw_dataset, data_config)
-    return dataset, sampler
+    return dataset, sampler, weights
+
+
+def build_mixed_dataset(train_cfg, model_cfg, suite_weight_map, repo_id: str, extra_repo_id: str, extra_weight: float):
+    """Primary (suite-weighted) + optional extra demos with elevated sampling mass."""
+    primary_cfg = _make_data_config(train_cfg, model_cfg, repo_id)
+    print(f"   -> primary repo_id={primary_cfg.repo_id}")
+    ds1, _, w1 = build_suite_weighted_sampler_clean(primary_cfg, model_cfg, suite_weight_map)
+    # Renormalize primary weights to sum to 1.0 (share of mass)
+    w1 = w1 / w1.sum()
+
+    if not extra_repo_id:
+        sampler = torch.utils.data.WeightedRandomSampler(
+            torch.from_numpy(w1), num_samples=len(w1), replacement=True
+        )
+        return ds1, sampler, primary_cfg
+
+    extra_cfg = _make_data_config(train_cfg, model_cfg, extra_repo_id)
+    print(f"   -> extra repo_id={extra_cfg.repo_id} extra_weight={extra_weight}")
+    raw_extra = _data.create_torch_dataset(extra_cfg, model_cfg.action_horizon, model_cfg)
+    ds2 = _data.transform_dataset(raw_extra, extra_cfg)
+    n2 = len(ds2)
+    if n2 == 0:
+        raise SystemExit(f"Extra dataset empty: {extra_repo_id}")
+    w2 = np.full(n2, extra_weight / n2, dtype=np.float64)
+
+    # Combine: primary mass 1.0, extra mass extra_weight
+    combined = torch.utils.data.ConcatDataset([ds1, ds2])
+    weights = np.concatenate([w1, w2])
+    weights = weights / weights.sum()
+    print(
+        f"   -> Mixed frames: primary={len(ds1)} extra={n2} "
+        f"extra_share≈{100.0 * extra_weight / (1.0 + extra_weight):.1f}%"
+    )
+    sampler = torch.utils.data.WeightedRandomSampler(
+        torch.from_numpy(weights), num_samples=len(weights), replacement=True
+    )
+    return combined, sampler, primary_cfg
 
 
 def collect_lora_target_names(model: torch.nn.Module) -> list[str]:
@@ -318,6 +393,8 @@ def main():
     print(f"   LR:               {args.lr} (warmup {args.warmup_steps})")
     print(f"   LoRA:             r={args.lora_r} alpha={args.lora_alpha} dropout={args.lora_dropout}")
     print(f"   Base checkpoint:  {args.base_dir}")
+    print(f"   Primary repo:     {args.repo_id}")
+    print(f"   Extra repo:       {args.extra_repo_id or '(none)'} weight={args.extra_weight}")
     print(f"   Suite weights:    {args.suite_weights}")
     print(f"   Save dir:         {args.save_dir}")
     print("=" * 80)
@@ -329,12 +406,18 @@ def main():
     train_cfg = _config.get_config("pi05_libero")
     train_cfg = setup_data_config(train_cfg, args.assets_base_dir, args.base_dir)
     model_cfg = train_cfg.model
-    data_config = train_cfg.data.create(train_cfg.assets_dirs, model_cfg)
-    print(f"   -> repo_id={data_config.repo_id} asset_id={data_config.asset_id}")
+    print(f"   -> assets_dirs={train_cfg.assets_dirs}")
 
-    print("\n📊 [2/5] Building suite-weighted LIBERO sampler (no suffix noise)...")
+    print("\n📊 [2/5] Building suite-weighted / mixed sampler (no suffix noise)...")
     suite_weight_map = parse_suite_weights(args.suite_weights)
-    dataset, sampler = build_suite_weighted_sampler_clean(data_config, model_cfg, suite_weight_map)
+    dataset, sampler, data_config = build_mixed_dataset(
+        train_cfg,
+        model_cfg,
+        suite_weight_map,
+        repo_id=args.repo_id,
+        extra_repo_id=args.extra_repo_id.strip(),
+        extra_weight=args.extra_weight,
+    )
     print(f"   -> Dataset frames: {len(dataset)}")
 
     torch_loader = _data.TorchDataLoader(
