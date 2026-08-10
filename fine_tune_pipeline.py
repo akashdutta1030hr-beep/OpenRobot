@@ -132,7 +132,11 @@ def gpu_busy() -> str | None:
     except Exception:
         mem = 0
     procs = subprocess.check_output(["ps", "ax", "-o", "args="], text=True, errors="replace")
-    if "fine_tune_real_v1.py" in procs or "fine_tune_and_push.py" in procs:
+    if (
+        "fine_tune_real_v1.py" in procs
+        or "fine_tune_and_push.py" in procs
+        or "fine_tune_lora_v1.py" in procs
+    ):
         return "another fine-tune process is already running"
     if mem > 8000 and ("run_eval.py" in procs or "serve_policy" in procs):
         return f"GPU busy with eval (~{mem} MiB); stop eval first or pass --force"
