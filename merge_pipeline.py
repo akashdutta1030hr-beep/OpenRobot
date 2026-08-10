@@ -257,10 +257,17 @@ def build_repo_id(hf_user: str, hotkey_ss58: str) -> str:
     return f"{hf_user.strip()}/pi05-{hotkey[-12:]}"
 
 
-def upload_model(model_dir: Path, repo_id: str, token: str, hotkey_ss58: str) -> dict[str, Any]:
+def upload_model(
+    model_dir: Path,
+    repo_id: str,
+    token: str,
+    hotkey_ss58: str,
+    commit_message: str | None = None,
+) -> dict[str, Any]:
     log(f"[5/5] Uploading → https://huggingface.co/{repo_id}")
     from huggingface_hub import HfApi, create_repo, login, upload_folder
 
+    msg = commit_message or f"OpenRoboto model upload for hotkey tail {hotkey_ss58[-12:]}"
     login(token=token)
     create_repo(repo_id=repo_id, token=token, repo_type="model", exist_ok=True, private=False)
     upload_folder(
@@ -268,7 +275,7 @@ def upload_model(model_dir: Path, repo_id: str, token: str, hotkey_ss58: str) ->
         repo_id=repo_id,
         repo_type="model",
         token=token,
-        commit_message=f"Selective soup upload for hotkey tail {hotkey_ss58[-12:]}",
+        commit_message=msg,
     )
     api = HfApi(token=token)
     info = api.repo_info(repo_id, repo_type="model")
