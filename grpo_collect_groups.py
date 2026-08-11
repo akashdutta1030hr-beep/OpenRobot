@@ -90,7 +90,7 @@ def parse_args():
     p.add_argument("--host", default="localhost")
     p.add_argument("--port", type=int, default=9000)
     p.add_argument("--suites", default="libero_10_swap,libero_goal_swap")
-    p.add_argument("--group-size", type=int, default=4, help="Rollouts per (task, init) group")
+    p.add_argument("--group-size", type=int, default=8, help="Rollouts per (task, init) group (larger → more mixed)")
     p.add_argument("--trials-per-task", type=int, default=4, help="Distinct init states per task")
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--replan-steps", type=int, default=5)
@@ -98,6 +98,23 @@ def parse_args():
     p.add_argument("--resize-size", type=int, default=224)
     p.add_argument("--out-dir", default="/root/OpenRobot/tmp/grpo_rollouts_r0")
     p.add_argument("--max-groups", type=int, default=0, help="Stop after N groups (0=all)")
+    p.add_argument(
+        "--skip-all-fail",
+        action="store_true",
+        help="After one all-fail group on a task, skip remaining trials for that task (save budget)",
+    )
+    p.add_argument(
+        "--task-ids",
+        type=str,
+        default="",
+        help="Optional comma-separated task ids to run (applies per suite). Empty = all tasks.",
+    )
+    p.add_argument(
+        "--max-mixed-groups",
+        type=int,
+        default=0,
+        help="Stop early once this many mixed (0<mean<1) groups are collected (0=disabled)",
+    )
     return p.parse_args()
 
 
@@ -199,6 +216,10 @@ def main():
     n_groups = 0
     n_success = 0
     n_rollouts = 0
+    n_mixed = 0
+    task_id_filter = None
+    if args.task_ids.strip():
+        task_id_filter = {int(x.strip()) for x in args.task_ids.split(",") if x.strip()}
 
     benchmark_dict = benchmark.get_benchmark_dict()
     with groups_path.open("w") as gf:
@@ -206,15 +227,20 @@ def main():
             task_suite = benchmark_dict[suite_name]()
             max_steps = _resolve_max_steps(suite_name)
             logging.info(
-                "=== suite %s  n_tasks=%d max_steps=%d group_size=%d ===",
+                "=== suite %s  n_tasks=%d max_steps=%d group_size=%d skip_all_fail=%s ===",
                 suite_name,
                 task_suite.n_tasks,
                 max_steps,
                 args.group_size,
+                args.skip_all_fail,
             )
 
             for task_id in range(task_suite.n_tasks):
+                if task_id_filter is not None and task_id not in task_id_filter:
+                    continue
                 if args.max_groups and n_groups >= args.max_groups:
+                    break
+                if args.max_mixed_groups and n_mixed >= args.max_mixed_groups:
                     break
                 task = task_suite.get_task(task_id)
                 initial_states = task_suite.get_task_init_states(task_id)
@@ -223,8 +249,13 @@ def main():
                 prompt = str(env.language_instruction)
                 logging.info("[%s/task%02d] prompt=%r trials=%d", suite_name, task_id, prompt[:80], n_trials)
 
+                skip_rest_of_task = False
                 for trial in range(n_trials):
+                    if skip_rest_of_task:
+                        break
                     if args.max_groups and n_groups >= args.max_groups:
+                        break
+                    if args.max_mixed_groups and n_mixed >= args.max_mixed_groups:
                         break
                     rewards = []
                     paths = []
@@ -269,6 +300,9 @@ def main():
                     else:
                         advantages = [(r - mean_r) / (std_r + 1e-6) for r in rewards]
 
+                    if 0.0 < mean_r < 1.0:
+                        n_mixed += 1
+
                     rec = {
                         "suite": suite_name,
                         "task_id": task_id,
@@ -284,22 +318,34 @@ def main():
                     gf.flush()
                     n_groups += 1
                     logging.info(
-                        "  => group#%d mean_reward=%.2f successes=%d/%d",
+                        "  => group#%d mean_reward=%.2f successes=%d/%d mixed_so_far=%d",
                         n_groups,
                         mean_r,
                         int(sum(rewards)),
                         len(rewards),
+                        n_mixed,
                     )
+
+                    if args.skip_all_fail and mean_r <= 0.0:
+                        logging.info(
+                            "  skip remaining trials for %s/task%02d (all-fail group)",
+                            suite_name,
+                            task_id,
+                        )
+                        skip_rest_of_task = True
 
                 env.close()
 
             if args.max_groups and n_groups >= args.max_groups:
+                break
+            if args.max_mixed_groups and n_mixed >= args.max_mixed_groups:
                 break
 
     summary = {
         "groups": n_groups,
         "rollouts": n_rollouts,
         "successes": n_success,
+        "mixed_groups": n_mixed,
         "success_rate": (n_success / n_rollouts) if n_rollouts else 0.0,
         "out_dir": str(out_dir),
     }

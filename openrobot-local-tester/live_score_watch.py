@@ -31,6 +31,12 @@ def _friendly_model_name(run_dir: Path) -> str:
     name = run_dir.name
     if "pi05_king_current" in name or name.startswith("pi05_king_"):
         return "Current King (local)"
+    if "grpo-real-v2" in name or "grpo_real_v2" in name or "challenger-grpo-real-v2" in name:
+        if "phase_a" in name:
+            return "GRPO_real_v2 (phase_a)"
+        if "phase_b" in name:
+            return "GRPO_real_v2 (phase_b)"
+        return "GRPO_real_v2"
     if "challenger-v18" in name or "vla_miner_v18" in name:
         return "Fine_Tune_v18"
     # Mid-ckpts are named step_N_*; map to v18 when that ckpt dir exists.

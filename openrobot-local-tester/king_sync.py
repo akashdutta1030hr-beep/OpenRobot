@@ -18,6 +18,7 @@ DASHBOARD_URL = os.environ.get(
 )
 CACHE_ROOT = "/root/OpenRobot/cache"
 KING_META_PATH = os.path.join(CACHE_ROOT, "current_king.json")
+KING_OVERRIDE_PATH = os.path.join(CACHE_ROOT, "king_override.json")
 PEER_REGISTRY_PATH = os.path.join(CACHE_ROOT, "peer_models.json")
 PEER_CACHE_ROOT = os.path.join(CACHE_ROOT, "peer_models")
 CHALLENGER_DIR = "/root/OpenRobot/tmp/pi05-challenger-build"
@@ -30,6 +31,39 @@ def _http_json(url: str, timeout: int = 30) -> dict[str, Any]:
     req = urllib.request.Request(url, headers={"User-Agent": "OpenRobot-LocalTester/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _apply_king_override(payload: dict[str, Any]) -> dict[str, Any]:
+    """If cache/king_override.json exists, pin local king to that checkpoint."""
+    if not os.path.exists(KING_OVERRIDE_PATH):
+        return payload
+    try:
+        with open(KING_OVERRIDE_PATH, "r", encoding="utf-8") as f:
+            override = json.load(f)
+    except Exception:
+        return payload
+    if not isinstance(override, dict) or not override.get("hf_repo"):
+        return payload
+    merged = dict(payload)
+    for key in (
+        "hf_repo", "revision", "model_name", "display_name", "hotkey", "miner_uid",
+        "submission_id", "official_score", "champion_margin", "required_to_dethrone",
+        "tasks_passed", "local_dir", "hf_url", "source", "note",
+    ):
+        if key in override and override[key] is not None:
+            merged[key] = override[key]
+    local_dir = merged.get("local_dir") or os.path.join(CACHE_ROOT, "pi05_king_current")
+    merged["local_dir"] = local_dir
+    merged["local_ready"] = _model_dir_ready(local_dir)
+    if merged.get("official_score") is not None and merged.get("champion_margin") is not None:
+        try:
+            merged["required_to_dethrone"] = round(
+                float(merged["official_score"]) + float(merged["champion_margin"]), 6
+            )
+        except Exception:
+            pass
+    merged["override_active"] = True
+    return merged
 
 
 def fetch_live_king() -> dict[str, Any]:
@@ -77,6 +111,7 @@ def fetch_live_king() -> dict[str, Any]:
         ),
     }
 
+    payload = _apply_king_override(payload)
     os.makedirs(CACHE_ROOT, exist_ok=True)
     with open(KING_META_PATH, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
@@ -89,6 +124,7 @@ def load_cached_king() -> dict[str, Any] | None:
     try:
         with open(KING_META_PATH, "r", encoding="utf-8") as f:
             meta = json.load(f)
+        meta = _apply_king_override(meta)
         meta["local_ready"] = _model_dir_ready(meta.get("local_dir") or "")
         return meta
     except Exception:
@@ -654,6 +690,24 @@ def discover_models() -> list[dict[str, Any]]:
                 "name": build_name,
                 "source": "Local Output Directory",
                 "path": build_dir,
+                "status": "ready",
+                "role": "challenger",
+                "group": "mine",
+                "local_ready": True,
+            })
+
+    # GRPO real-v2 phase checkpoints
+    for grpo_path, grpo_name, grpo_id in (
+        ("/root/OpenRobot/tmp/pi05-challenger-grpo-real-v2/phase_b", "GRPO_real_v2 (phase_b)", "pi05-challenger-grpo-real-v2-b"),
+        ("/root/OpenRobot/tmp/pi05-challenger-grpo-real-v2/final", "GRPO_real_v2 (final)", "pi05-challenger-grpo-real-v2-final"),
+        ("/root/OpenRobot/tmp/pi05-challenger-grpo-real-v2/phase_a", "GRPO_real_v2 (phase_a)", "pi05-challenger-grpo-real-v2-a"),
+    ):
+        if os.path.isdir(grpo_path) and _model_dir_ready(grpo_path):
+            models.append({
+                "id": grpo_id,
+                "name": grpo_name,
+                "source": "Local Output Directory",
+                "path": grpo_path,
                 "status": "ready",
                 "role": "challenger",
                 "group": "mine",

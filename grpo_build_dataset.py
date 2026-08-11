@@ -43,6 +43,18 @@ def parse_args():
         action="store_true",
         help="Also keep raw SUCCESS episodes even if advantage==0 (all-success groups)",
     )
+    p.add_argument(
+        "--success-copies",
+        type=int,
+        default=2,
+        help="BC upweight for SUCCESS episodes (recipe 5)",
+    )
+    p.add_argument(
+        "--grpo-bonus-copies",
+        type=int,
+        default=2,
+        help="Extra copies for positive-advantage (mixed-group) SUCCESS episodes",
+    )
     return p.parse_args()
 
 
@@ -105,18 +117,24 @@ def main():
             "state": {"dtype": "float32", "shape": (8,), "names": ["state"]},
             "actions": {"dtype": "float32", "shape": (7,), "names": ["actions"]},
         },
-        image_writer_threads=8,
-        image_writer_processes=4,
+        image_writer_threads=4,
+        image_writer_processes=1,
     )
 
-    # Repeat episodes proportional to advantage magnitude (integer upweight).
+    # Recipe 5+4: SUCCESS-BC base + extra weight for positive GRPO advantage.
     for item in selected:
         fp = Path(item["path"])
         data = np.load(fp, allow_pickle=True)
         task = str(data["task"]) if "task" in data else (item.get("prompt") or "")
         n = len(data["actions"])
-        # Weight: at least 1 copy; up to 4× for strong advantages
-        copies = 1 + int(min(3, max(0.0, float(item["advantage"]))))
+        adv = float(item["advantage"])
+        reward = float(item["reward"])
+        copies = 0
+        if reward >= 1.0:
+            copies = max(1, int(args.success_copies))
+        if adv > args.min_advantage:
+            copies += max(1, int(args.grpo_bonus_copies) + int(min(2, max(0.0, adv))))
+        copies = max(1, copies)
         for _ in range(copies):
             for i in range(n):
                 dataset.add_frame(
