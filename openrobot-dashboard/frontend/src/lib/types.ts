@@ -16,6 +16,8 @@ export type MinerRow = {
   task_id: string;
   uid?: number;
   hotkey: string;
+  coldkey?: string | null;
+  coldkey_short?: string | null;
   display_name: string;
   model_name: string;
   hf_repo: string;

@@ -1,32 +1,28 @@
 {
-  "run_dir": "/root/OpenRobot/tmp/real_eval_runs/pi05-challenger-king-strategy-v1_libero_pro_20260810T203647Z",
-  "run_name": "pi05-challenger-king-strategy-v1_libero_pro_20260810T203647Z",
-  "finished_tasks": 50,
+  "run_dir": "/root/OpenRobot/tmp/real_eval_runs/pi05-challenger-king-strategy-v2-soup_libero_pro_20260811T005216Z",
+  "run_name": "pi05-challenger-king-strategy-v2-soup_libero_pro_20260811T005216Z",
+  "finished_tasks": 15,
   "total_tasks": 160,
-  "finished_trials": 500,
-  "live_trials": 565,
-  "live_successes": 312,
-  "live_rate": 0.552212389380531,
-  "estimate_score": 0.5455555555555556,
+  "finished_trials": 150,
+  "live_trials": 193,
+  "live_successes": 99,
+  "live_rate": 0.5129533678756477,
+  "estimate_score": 0.5491402116402117,
   "env_means": {
-    "libero_10": 0.51,
-    "libero_goal": 0.5811111111111111
+    "libero_10": 0.5491402116402117
   },
   "suite_means": {
-    "libero_10_swap": 0.31,
-    "libero_10_lan": 0.8099999999999999,
-    "libero_10_task": 0.35,
-    "libero_goal_object": 0.8122222222222222,
-    "libero_10_object": 0.5700000000000001,
-    "libero_goal_swap": 0.35
+    "libero_10_swap": 0.2779365079365079,
+    "libero_10_object": 0.64,
+    "libero_10_lan": 1.0
   },
-  "in_progress_tasks": 10,
-  "updated_at": "2026-08-10T21:21:18Z",
+  "in_progress_tasks": 9,
+  "updated_at": "2026-08-11T01:11:21Z",
   "king": 0.8048,
   "required": 0.8248,
-  "delta_vs_king": -0.2592444444444444,
-  "delta_vs_required": -0.2792444444444444,
+  "delta_vs_king": -0.2556597883597883,
+  "delta_vs_required": -0.2756597883597883,
   "above_bar": false,
   "live": true,
-  "progress_pct": 31
+  "progress_pct": 9
 }

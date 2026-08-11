@@ -190,6 +190,10 @@ export function MinerDetail({
           <div className="mono break-all">{miner.hotkey || "—"}</div>
         </div>
         <div className="kv">
+          <div className="k">Coldkey</div>
+          <div className="mono break-all">{miner.coldkey || "—"}</div>
+        </div>
+        <div className="kv">
           <div className="k">Score</div>
           <div className="mono">
             {fmt(miner.avg_score)}{" "}

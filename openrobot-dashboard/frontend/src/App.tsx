@@ -154,7 +154,15 @@ export default function App() {
     const q = query.trim().toLowerCase();
     if (q) {
       rows = rows.filter((m) =>
-        [m.hotkey, m.display_name, m.model_name, m.hf_repo, m.task_id, String(m.uid ?? "")]
+        [
+          m.hotkey,
+          m.coldkey,
+          m.display_name,
+          m.model_name,
+          m.hf_repo,
+          m.task_id,
+          String(m.uid ?? ""),
+        ]
           .join(" ")
           .toLowerCase()
           .includes(q)
@@ -381,7 +389,7 @@ export default function App() {
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="hotkey, uid, HF repo, model…"
+                    placeholder="hotkey, coldkey, uid, HF repo, model…"
                   />
                 </div>
                 <Segmented

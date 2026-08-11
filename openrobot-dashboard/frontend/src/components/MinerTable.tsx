@@ -60,6 +60,7 @@ export function MinerTable({
             <th>Score</th>
             <th>Weight</th>
             <th>Model / HF</th>
+            <th>Coldkey</th>
           </tr>
         </thead>
         <tbody>
@@ -139,6 +140,16 @@ export function MinerTable({
                     </a>
                   ) : (
                     <div className="muted mono">{m.hf_repo || "—"}</div>
+                  )}
+                </td>
+                <td className="mono coldkey-cell" title={m.coldkey || undefined}>
+                  {m.coldkey ? (
+                    <>
+                      <div className="coldkey-main">{m.coldkey.slice(0, 14)}…</div>
+                      <div className="muted">{m.coldkey.slice(-12)}</div>
+                    </>
+                  ) : (
+                    "—"
                   )}
                 </td>
               </tr>

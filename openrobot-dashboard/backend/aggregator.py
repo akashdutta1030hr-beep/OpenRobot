@@ -36,6 +36,8 @@ def synthesize_my_miner_row(meta: dict[str, Any], challenge: dict[str, Any] | No
         "task_id": f"local-mine-{meta.get('hotkey_tail') or 'me'}",
         "uid": None,
         "hotkey": hotkey,
+        "coldkey": None,
+        "coldkey_short": None,
         "display_name": f"me · {meta.get('hotkey_tail') or hotkey[-12:]}",
         "model_name": model_name,
         "hf_repo": hf_repo,
@@ -513,6 +515,8 @@ def merge_miner_row(
         "task_id": task_id,
         "uid": legacy.get("uid") or queue_task.get("uid") or leaderboard_row.get("miner_uid") or rejection.get("uid"),
         "hotkey": hotkey,
+        "coldkey": None,
+        "coldkey_short": None,
         "display_name": (v1.get("miner") or {}).get("display_name")
         or (leaderboard_row.get("miner") or {}).get("display_name")
         or _short(hotkey),
@@ -739,6 +743,18 @@ async def build_dashboard(force: bool = False) -> dict:
                 miners.insert(0, synthesize_my_miner_row(my_miner, challenge))
                 status_counts["local"] = status_counts.get("local", 0) + 1
 
+        # Match each miner hotkey → on-chain coldkey (same uid as model/HF row)
+        try:
+            from coldkey_map import attach_coldkeys
+
+            await asyncio.to_thread(attach_coldkeys, miners)
+        except Exception as e:
+            # Dashboard must still load if chain sync is down
+            for m in miners:
+                m.setdefault("coldkey", None)
+                m.setdefault("coldkey_short", None)
+            print(f"[aggregator] coldkey attach skipped: {e}", flush=True)
+
         payload = {
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "upstream": settings.upstream_base,
@@ -804,6 +820,13 @@ async def get_miner_detail(task_id: str) -> dict:
             v1=detail.get("v1"),
             weight=weights.get(hotkey) if hotkey else None,
         )
+        try:
+            from coldkey_map import attach_coldkeys
+
+            await asyncio.to_thread(attach_coldkeys, [row])
+        except Exception:
+            row.setdefault("coldkey", None)
+            row.setdefault("coldkey_short", None)
         return {
             "miner": row,
             "raw": detail,
