@@ -26,6 +26,8 @@ export type MinerRow = {
   hf_repo_url?: string | null;
   round_num: number;
   status: string;
+  eval_status?: string | null;
+  burn_status?: string | null;
   board_status?: string;
   success: boolean;
   rank?: number | null;

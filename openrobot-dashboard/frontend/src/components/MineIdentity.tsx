@@ -105,6 +105,16 @@ export function MineIdentity({
 
       <div className="mine-meta-row">
         <span className={`pill ${onChain ? miner?.status || "done" : "pending"}`}>{status}</span>
+        {miner?.burn_status ? (
+          <span className={`pill burn-${miner.burn_status}`}>burn {miner.burn_status}</span>
+        ) : null}
+        {commit ? <span className="chip mono">commit {commit.slice(0, 12)}…</span> : (
+          <span className="chip warn">protocol repo not pushed yet</span>
+        )}
+        {meta.legacy_wrong_repo ? (
+          <span className="chip warn">legacy {meta.legacy_wrong_repo.split("/").pop()} is invalid</span>
+        ) : null}
+      </div>
         {commit ? <span className="chip mono">commit {commit.slice(0, 12)}…</span> : (
           <span className="chip warn">protocol repo not pushed yet</span>
         )}

@@ -37,7 +37,10 @@ export function QueueBoard({
 }) {
   const qs = data.queue_summary || {};
   const pending = data.miners
-    .filter((m) => m.status === "pending" || m.status === "evaluating" || m.status === "unknown")
+    .filter((m) => m.status === "pending" || m.status === "unknown")
+    .sort(sortPending);
+  const evaluating = data.miners
+    .filter((m) => m.status === "evaluating")
     .sort(sortPending);
   const evaluated = data.miners
     .filter((m) => m.status === "evaluated" || m.status === "done" || m.status === "scored" || m.status === "champion")
@@ -51,26 +54,32 @@ export function QueueBoard({
   const buckets: { key: string; label: string; hint: string; rows: MinerRow[] }[] = [
     {
       key: "pending",
-      label: "Waiting / evaluating",
-      hint: "Live queue — position + ETA from official API",
+      label: "Pending",
+      hint: "Official eval_status=pending — waiting for a worker",
       rows: pending,
+    },
+    {
+      key: "evaluating",
+      label: "Evaluating",
+      hint: "Official eval_status=evaluating — GPU worker running",
+      rows: evaluating,
     },
     {
       key: "evaluated",
       label: "Evaluated",
-      hint: "Scored / done (includes legacy done)",
+      hint: "Official eval_status=evaluated (scored / champion)",
       rows: evaluated,
     },
     {
       key: "failed",
       label: "Eval failed",
-      hint: "Worker failed the checkpoint",
+      hint: "Official eval_status=eval_failed",
       rows: failed,
     },
     {
       key: "rejected",
       label: "Rejected",
-      hint: "Payment / format / naming reject",
+      hint: "Official eval_status=rejected (payment / format / naming)",
       rows: rejected,
     },
   ];
@@ -157,7 +166,10 @@ export function QueueBoard({
                     </div>
                     <div className="queue-card-foot muted">
                       <span>{formatAbsolute(commitmentTime(m))}</span>
-                      <span className="mono">{shortCommit(m.hf_commit)}</span>
+                      <span className="mono">
+                        {shortCommit(m.hf_commit)}
+                        {m.burn_status ? ` · burn ${m.burn_status}` : ""}
+                      </span>
                     </div>
                     {m.reject_reason ? (
                       <div className="queue-reject">{m.reject_reason}</div>

@@ -12,7 +12,12 @@ import { Segmented, ToggleChip, TopNav, type AppView } from "./components/Nav";
 const MY_KEY = "openrobot.myHotkey";
 const VIEW_KEY = "openrobot.view";
 const DENSITY_KEY = "openrobot.density";
-const DEFAULT_HOTKEY = "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2";
+const DEFAULT_HOTKEY = "5GQydi7KcTc8gtHfSAJfrJQ7xKLZPXfdpnEqBRVeJ37DuryX";
+const DEFAULT_HF_USER = "joseneto023dev";
+const STALE_HOTKEYS = new Set([
+  "5Hb34nL1v4vG9a1ahgUJ5j7rgTXTQzKhLm34A4X878g2F2T2",
+  "5CZdoxSrx5i9RcHw86fikDFzo48hv5QruHBAB4d6epHaaqxb",
+]);
 
 function loadMyHotkey() {
   try {
@@ -100,7 +105,15 @@ export default function App() {
     refresh(true);
   }, []);
 
-  // Persist default pin so Mine view always opens your identity
+  useEffect(() => {
+    const pinned = data?.my_miner?.hotkey_ss58;
+    if (!pinned) return;
+    if (!myHotkey || STALE_HOTKEYS.has(myHotkey)) {
+      setMyHotkey(pinned);
+      setMyDraft(pinned);
+    }
+  }, [data?.my_miner?.hotkey_ss58, myHotkey]);
+
   useEffect(() => {
     if (!myHotkey) return;
     try {
@@ -219,16 +232,15 @@ export default function App() {
       ? {
           hotkey_ss58: myHotkey,
           hotkey_tail: myHotkey.slice(-12),
-          hf_user: "akashdutta1030",
-          hf_repo_id: `akashdutta1030/pi05-${myHotkey.slice(-12)}`,
-          hf_repo_url: `https://huggingface.co/akashdutta1030/pi05-${myHotkey.slice(-12)}`,
+          hf_user: DEFAULT_HF_USER,
+          hf_repo_id: `${DEFAULT_HF_USER}/pi05-${myHotkey.slice(-12)}`,
+          hf_repo_url: `https://huggingface.co/${DEFAULT_HF_USER}/pi05-${myHotkey.slice(-12)}`,
           model_name: `pi05-${myHotkey.slice(-12)}`,
-          legacy_wrong_repo: "akashdutta1030/pi05-akash-challenger",
           hf_user_valid: true,
           protocol_ok: true,
           notes: [
-            "HF username akashdutta1030 is valid.",
-            `Protocol repo must be akashdutta1030/pi05-${myHotkey.slice(-12)}.`,
+            `HF username ${DEFAULT_HF_USER} is valid.`,
+            `Protocol repo must be ${DEFAULT_HF_USER}/pi05-${myHotkey.slice(-12)}.`,
           ],
         }
       : null;
@@ -365,6 +377,9 @@ export default function App() {
                     </button>
                     <button type="button" className="btn" onClick={() => { setStatusFilter("pending"); changeView("miners"); }}>
                       Show pending
+                    </button>
+                    <button type="button" className="btn" onClick={() => { setStatusFilter("evaluating"); changeView("miners"); }}>
+                      Show evaluating
                     </button>
                     <button type="button" className="btn" onClick={() => { setStatusFilter("eval_failed"); changeView("miners"); }}>
                       Show eval_failed

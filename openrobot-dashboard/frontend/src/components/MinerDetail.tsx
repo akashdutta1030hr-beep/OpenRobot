@@ -73,6 +73,9 @@ export function MinerDetail({
         </h2>
         <div className="chip-row">
           <span className={`pill ${miner.status}`}>{miner.status}</span>
+          {miner.burn_status ? (
+            <span className={`pill burn-${miner.burn_status}`}>burn {miner.burn_status}</span>
+          ) : null}
           {onClose ? (
             <button type="button" className="btn" onClick={onClose} aria-label="Close detail">
               ✕ Close
@@ -192,6 +195,12 @@ export function MinerDetail({
         <div className="kv">
           <div className="k">Coldkey</div>
           <div className="mono break-all">{miner.coldkey || "—"}</div>
+        </div>
+        <div className="kv">
+          <div className="k">Eval / burn</div>
+          <div className="mono">
+            eval {miner.eval_status || miner.status} · burn {miner.burn_status || "—"}
+          </div>
         </div>
         <div className="kv">
           <div className="k">Score</div>

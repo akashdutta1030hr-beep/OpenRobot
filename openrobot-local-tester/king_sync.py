@@ -24,7 +24,7 @@ PEER_CACHE_ROOT = os.path.join(CACHE_ROOT, "peer_models")
 CHALLENGER_DIR = "/root/OpenRobot/tmp/pi05-challenger-build"
 BASE_DIR = "/root/OpenRobot/cache/pi05_base_pytorch"
 CHAMPION_MARGIN = 0.02
-MY_HOTKEY_TAIL = "aAxJBYQz5qqu"
+MY_HOTKEY_TAIL = "BRVeJ37DuryX"
 
 
 def _http_json(url: str, timeout: int = 30) -> dict[str, Any]:

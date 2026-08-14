@@ -478,13 +478,36 @@ tr.mine {
   border-color: rgba(255, 107, 90, 0.25);
 }
 
-.pill.pending,
-.pill.evaluating,
-.pill.unknown,
-.pill.local {
+.pill.burn-confirmed {
+  background: rgba(61, 214, 140, 0.12);
+  color: var(--ok);
+  border-color: rgba(61, 214, 140, 0.25);
+}
+
+.pill.burn-pending {
   background: rgba(240, 180, 41, 0.12);
   color: var(--amber);
   border-color: rgba(240, 180, 41, 0.25);
+}
+
+.pill.burn-rejected {
+  background: rgba(255, 107, 90, 0.12);
+  color: var(--danger);
+  border-color: rgba(255, 107, 90, 0.25);
+}
+
+.pill.pending,
+.pill.unknown,
+.pill.local {
+  background: rgba(110, 200, 255, 0.12);
+  color: var(--info);
+  border-color: rgba(110, 200, 255, 0.25);
+}
+
+.pill.evaluating {
+  background: rgba(240, 180, 41, 0.16);
+  color: var(--amber);
+  border-color: rgba(240, 180, 41, 0.4);
 }
 
 .linkish {
@@ -1467,12 +1490,6 @@ tr.active .time-relative {
   color: var(--muted);
   word-break: break-all;
   opacity: 0.85;
-}
-
-.pill.local,
-.pill.pending {
-  background: rgba(110, 200, 255, 0.12);
-  color: var(--info);
 }
 
 @keyframes riseIn {

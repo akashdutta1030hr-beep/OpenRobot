@@ -46,6 +46,8 @@ def synthesize_my_miner_row(meta: dict[str, Any], challenge: dict[str, Any] | No
         "hf_repo_url": meta.get("hf_repo_url") or (f"https://huggingface.co/{hf_repo}" if hf_repo else None),
         "round_num": 1,
         "status": "local",
+        "eval_status": "local",
+        "burn_status": None,
         "board_status": "local",
         "success": False,
         "rank": None,
@@ -243,6 +245,40 @@ def _short(hotkey: str | None, n: int = 12) -> str:
     return hotkey[:n]
 
 
+# Official queue (post Aug 2026 pipeline upgrade) publishes eval_status +
+# burn_status. Legacy endpoints still use done/failed. Normalize to the
+# validator website vocabulary so the local dashboard matches openroboto.ai.
+_STATUS_ALIASES = {
+    "done": "evaluated",
+    "scored": "evaluated",
+    "failed": "eval_failed",
+    "evaluation_failed": "eval_failed",
+}
+
+
+def _normalize_eval_status(raw: Any) -> str | None:
+    if raw is None or raw == "":
+        return None
+    s = str(raw).strip().lower()
+    return _STATUS_ALIASES.get(s, s)
+
+
+def _queue_eval_status(queue_task: dict | None) -> str | None:
+    queue_task = queue_task or {}
+    return _normalize_eval_status(
+        queue_task.get("eval_status") or queue_task.get("status")
+    )
+
+
+def _queue_burn_status(queue_task: dict | None, rejection: dict | None = None) -> str | None:
+    queue_task = queue_task or {}
+    rejection = rejection or {}
+    raw = queue_task.get("burn_status") or rejection.get("burn_status")
+    if raw is None or raw == "":
+        return None
+    return str(raw).strip().lower()
+
+
 _dataset_cache: dict[str, Any] = {"ts": 0.0, "value": None}
 
 
@@ -391,38 +427,37 @@ def merge_miner_row(
 
     result = legacy.get("result") or {}
     env_scores = result.get("env_scores") or []
-    status = (
-        queue_task.get("status")
-        or legacy.get("status")
-        or v1.get("status")
-        or leaderboard_row.get("status")
-        or ("rejected" if rejection.get("reject_reason") else None)
-        or rejection.get("status")
-        or "unknown"
-    )
-    # Only mark rejected when there is no successful/scored queue/legacy record
+    # Official queue eval_status is authoritative (matches www.openroboto.ai/#/queue).
+    queue_eval = _queue_eval_status(queue_task)
+    burn_status = _queue_burn_status(queue_task, rejection)
+    if queue_eval:
+        status = queue_eval
+    else:
+        status = (
+            _normalize_eval_status(legacy.get("status"))
+            or _normalize_eval_status(v1.get("status"))
+            or _normalize_eval_status(leaderboard_row.get("status"))
+            or ("rejected" if rejection.get("reject_reason") else None)
+            or _normalize_eval_status(rejection.get("status"))
+            or "unknown"
+        )
+    # Scanner rejection is only applied when the official queue did not already
+    # decide (legacy "pending" used to hide real eval_status=rejected).
     _ok_statuses = {
         "done",
         "scored",
         "champion",
         "evaluated",
         "evaluating",
-        "pending",
     }
-    if (
-        rejection.get("reject_reason")
-        and status not in _ok_statuses
+    if not queue_eval:
+        if rejection.get("reject_reason") and status not in _ok_statuses:
+            status = "rejected"
+        elif rejection.get("reject_reason") and not legacy and not queue_task:
+            status = "rejected"
+    if queue_eval == "rejected" or (
+        burn_status == "rejected" and status not in _ok_statuses
     ):
-        status = "rejected"
-    elif rejection.get("reject_reason") and status in {
-        "done",
-        "scored",
-        "champion",
-        "evaluated",
-    }:
-        # Keep scored status; surface reject history in logs only
-        pass
-    elif rejection.get("reject_reason") and not legacy and not queue_task:
         status = "rejected"
 
     avg_score = None
@@ -527,6 +562,8 @@ def merge_miner_row(
         "hf_repo_url": _hf_url(hf_repo),
         "round_num": legacy.get("round_num") or v1.get("round_id") or rejection.get("round_num") or 1,
         "status": status,
+        "eval_status": queue_eval or status,
+        "burn_status": burn_status,
         "board_status": board_status,
         "success": success,
         "rank": rank,
@@ -635,7 +672,11 @@ async def build_dashboard(force: bool = False) -> dict:
             if tid and tid in by_id and (by_id[tid].get("queue") or by_id[tid].get("legacy") or by_id[tid].get("leaderboard")):
                 bag = by_id[tid]
                 bag.setdefault("rejection_history", []).append(rej)
-                qstatus = (bag.get("queue") or {}).get("status") or (bag.get("legacy") or {}).get("status")
+                qstatus = (
+                    (bag.get("queue") or {}).get("eval_status")
+                    or (bag.get("queue") or {}).get("status")
+                    or (bag.get("legacy") or {}).get("status")
+                )
                 if qstatus in {None, "failed", "eval_failed", "rejected", "unknown", "pending"}:
                     bag["rejection"] = rej
             else:
@@ -691,9 +732,13 @@ async def build_dashboard(force: bool = False) -> dict:
             )
             # If this rejection was history-only, don't force rejected status again
             if bag.get("rejection") is None and rejection_payload and row.get("status") == "rejected":
-                qstatus = (bag.get("queue") or {}).get("status") or (bag.get("legacy") or {}).get("status")
-                if qstatus in {"done", "scored", "champion", "evaluated", "evaluating", "pending", "failed", "eval_failed"}:
-                    row["status"] = qstatus
+                qstatus = (
+                    (bag.get("queue") or {}).get("eval_status")
+                    or (bag.get("queue") or {}).get("status")
+                    or (bag.get("legacy") or {}).get("status")
+                )
+                if qstatus in {"done", "scored", "champion", "evaluated", "evaluating"}:
+                    row["status"] = _normalize_eval_status(qstatus) or qstatus
                     row["reject_reason"] = None
                     # keep timestamp fields from history
             miners.append(row)
