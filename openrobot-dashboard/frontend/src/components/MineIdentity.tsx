@@ -115,13 +115,6 @@ export function MineIdentity({
           <span className="chip warn">legacy {meta.legacy_wrong_repo.split("/").pop()} is invalid</span>
         ) : null}
       </div>
-        {commit ? <span className="chip mono">commit {commit.slice(0, 12)}…</span> : (
-          <span className="chip warn">protocol repo not pushed yet</span>
-        )}
-        {meta.legacy_wrong_repo ? (
-          <span className="chip warn">legacy {meta.legacy_wrong_repo.split("/").pop()} is invalid</span>
-        ) : null}
-      </div>
 
       <div className="mine-actions">
         <a className="btn primary" href={hfUrl} target="_blank" rel="noreferrer">
