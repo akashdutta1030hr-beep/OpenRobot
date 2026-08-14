@@ -104,6 +104,21 @@ def parse_args():
     p.add_argument("--resize-size", type=int, default=224)
     p.add_argument("--out-dir", default="/root/OpenRobot/tmp/swap_demos_raw")
     p.add_argument("--target-successes", type=int, default=80, help="Stop early when total successes hit this")
+    p.add_argument(
+        "--task-ids",
+        default="",
+        help="Comma-separated task ids to farm (default: all). Used to shard one suite across workers.",
+    )
+    p.add_argument(
+        "--init-offset",
+        type=int,
+        default=0,
+        help=(
+            "Skip the first N init states per task. Local eval scores trials 0..num_trials-1, "
+            "so an offset >= that keeps training demos disjoint from the eval states."
+        ),
+    )
+    p.add_argument("--shard-tag", default="", help="Suffix for episode filenames so parallel workers never collide")
     return p.parse_args()
 
 
@@ -171,9 +186,19 @@ def main():
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     suites = [s.strip() for s in args.suites.split(",") if s.strip()]
+    task_ids = [int(t) for t in args.task_ids.split(",") if t.strip()]
+    tag = f"{args.shard_tag}-" if args.shard_tag else ""
 
     client = _websocket_client_policy.WebsocketClientPolicy(args.host, args.port)
-    manifest = {"suites": suites, "trials": args.trials, "episodes": [], "created_at": time.time()}
+    manifest = {
+        "suites": suites,
+        "trials": args.trials,
+        "task_ids": task_ids or "all",
+        "init_offset": args.init_offset,
+        "shard_tag": args.shard_tag,
+        "episodes": [],
+        "created_at": time.time(),
+    }
     total_success = 0
     ep_idx = 0
 
@@ -185,12 +210,20 @@ def main():
         max_steps = _resolve_max_steps(suite_name)
         logging.info("=== suite %s  n_tasks=%d max_steps=%d ===", suite_name, task_suite.n_tasks, max_steps)
 
-        for task_id in range(task_suite.n_tasks):
+        for task_id in task_ids or range(task_suite.n_tasks):
             if args.target_successes and total_success >= args.target_successes:
                 break
             task = task_suite.get_task(task_id)
             initial_states = task_suite.get_task_init_states(task_id)
-            n_trials = min(args.trials, len(initial_states))
+            # Train on states the local eval never scores, so the local number stays honest.
+            usable = initial_states[args.init_offset :]
+            n_trials = min(args.trials, len(usable))
+            if n_trials <= 0:
+                logging.warning(
+                    "[%s/task%02d] init-offset %d leaves no states (have %d) — skipping",
+                    suite_name, task_id, args.init_offset, len(initial_states),
+                )
+                continue
             env = _get_env(task, LIBERO_ENV_RESOLUTION, args.seed)
             prompt = str(env.language_instruction)
             logging.info("[%s/task%02d] prompt=%r trials=%d", suite_name, task_id, prompt[:80], n_trials)
@@ -198,11 +231,13 @@ def main():
             for trial in range(n_trials):
                 if args.target_successes and total_success >= args.target_successes:
                     break
-                ok, frames = run_episode(env, client, prompt, initial_states[trial], max_steps, args)
+                ok, frames = run_episode(env, client, prompt, usable[trial], max_steps, args)
                 if not ok or not frames:
                     logging.info("  trial %d FAIL (%d frames)", trial, len(frames))
                     continue
-                path = out_dir / f"ep_{ep_idx:05d}_{suite_name}_t{task_id:02d}_tr{trial:02d}.npz"
+                abs_trial = args.init_offset + trial
+                # Keep the "ep_" prefix — convert_swap_demos_to_lerobot.py globs ep_*.npz.
+                path = out_dir / f"ep_{tag}{ep_idx:05d}_{suite_name}_t{task_id:02d}_tr{abs_trial:02d}.npz"
                 np.savez_compressed(
                     path,
                     image=np.stack([f["image"] for f in frames]),
@@ -220,7 +255,7 @@ def main():
                         "file": path.name,
                         "suite": suite_name,
                         "task_id": task_id,
-                        "trial": trial,
+                        "trial": abs_trial,
                         "frames": len(frames),
                         "prompt": prompt,
                     }
@@ -236,7 +271,9 @@ def main():
             env.close()
 
     manifest["total_successes"] = total_success
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    # Per-shard filename: parallel workers share out-dir and would clobber one manifest.
+    name = f"manifest_{args.shard_tag}.json" if args.shard_tag else "manifest.json"
+    (out_dir / name).write_text(json.dumps(manifest, indent=2))
     logging.info("DONE successes=%d out=%s", total_success, out_dir)
 
 

@@ -68,6 +68,44 @@ PRESETS: dict[str, dict[str, Any]] = {
         "lora_alpha": 32,
         "lora_dropout": 0.05,
     },
+    # Self-distillation on king rollouts from the Pro *_swap suites. The scoring
+    # profile double-counts libero_{object,spatial}_swap (scoring.py:120-155), so
+    # swap robustness is worth ~5x any other cell. Deliberately gentle: the
+    # king_holes run at 2000 steps / 1.5e-4 lost 13 pts on spatial_swap alone.
+    "swap_distill": {
+        "steps": 600,
+        "warmup_steps": 60,
+        "lr": 3e-5,
+        "batch_size": 16,
+        "checkpoint_steps": 200,
+        # Primary LIBERO is an anchor against forgetting, not the learning signal —
+        # keep it near-uniform and let --extra-weight carry the swap demos.
+        "suite_weights": "libero_10=1.0,libero_goal=1.0,libero_spatial=1.0,libero_object=1.0",
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.05,
+    },
+    # Advantage-filtered frontier data from grpo_build_dataset.py. Unlike swap_distill
+    # (which cloned the king's own successes and so had no ascent direction), every
+    # episode here is a success on an init state where sibling rollouts FAILED — the
+    # dataset is the decision boundary, not the interior.
+    #
+    # Still deliberately small: the extra set is a few hundred episodes against the
+    # full official LIBERO anchor, and the failure mode we are guarding against is
+    # cross-cell bleed, not underfitting. Raise --extra-weight before raising steps.
+    "grpo_frontier": {
+        "steps": 900,
+        "warmup_steps": 90,
+        "lr": 5e-5,
+        "batch_size": 16,
+        "checkpoint_steps": 150,
+        # Near-uniform anchor: the official suites exist to hold the other 14 cells
+        # still, so they must not themselves become a training target.
+        "suite_weights": "libero_10=1.2,libero_goal=1.0,libero_spatial=1.2,libero_object=1.0",
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.05,
+    },
     "gentle_lora": {
         "steps": 1000,
         "warmup_steps": 80,
@@ -108,9 +146,21 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--batch-size", type=int, default=0)
     p.add_argument("--checkpoint-steps", type=int, default=0)
     p.add_argument("--suite-weights", default="")
+    p.add_argument(
+        "--extra-repo-id",
+        default="",
+        help="Second LeRobot dataset mixed into training (e.g. local/libero_pro_swap_success)",
+    )
+    p.add_argument("--extra-weight", type=float, default=2.0, help="Sampling mass of --extra-repo-id vs primary")
     p.add_argument("--lora-r", type=int, default=0)
     p.add_argument("--lora-alpha", type=int, default=0)
     p.add_argument("--lora-dropout", type=float, default=-1.0)
+    p.add_argument(
+        "--lora-scope",
+        choices=("lm_expert", "expert"),
+        default="lm_expert",
+        help="Towers LoRA may touch (see fine_tune_lora_v1.py --lora-scope)",
+    )
     p.add_argument("--num-workers", type=int, default=4)
     p.add_argument("--log-interval", type=int, default=25)
     p.add_argument("--save-dir", default="")
@@ -155,7 +205,7 @@ def run_train(args: argparse.Namespace, base_dir: Path, save_dir: Path, ckpt_dir
     log(f"      save={save_dir}")
     log(f"      ckpt={ckpt_dir}")
     log(f"      steps={args.steps} lr={args.lr} warmup={args.warmup_steps} bs={args.batch_size}")
-    log(f"      lora r={args.lora_r} alpha={args.lora_alpha} dropout={args.lora_dropout}")
+    log(f"      lora r={args.lora_r} alpha={args.lora_alpha} dropout={args.lora_dropout} scope={args.lora_scope}")
     log(f"      suite_weights={args.suite_weights}")
 
     save_dir.mkdir(parents=True, exist_ok=True)
@@ -195,9 +245,18 @@ def run_train(args: argparse.Namespace, base_dir: Path, save_dir: Path, ckpt_dir
         str(args.lora_alpha),
         "--lora-dropout",
         str(args.lora_dropout),
+        "--lora-scope",
+        args.lora_scope,
         "--log-interval",
         str(args.log_interval),
     ]
+    if args.extra_repo_id:
+        cmd += [
+            "--extra-repo-id",
+            args.extra_repo_id,
+            "--extra-weight",
+            str(args.extra_weight),
+        ]
     if args.smoke_test:
         cmd.append("--smoke-test")
     log("      cmd: " + " ".join(cmd))

@@ -37,6 +37,9 @@ def _friendly_model_name(run_dir: Path) -> str:
         if "phase_b" in name:
             return "GRPO_real_v2 (phase_b)"
         return "GRPO_real_v2"
+    if "swap-distill" in name:
+        # Gate runs score only the two double-weighted swap cells, not all 16.
+        return "Swap-Distill (gate: swap cells)" if "-gate_" in name else "Swap-Distill"
     if "challenger-v18" in name or "vla_miner_v18" in name:
         return "Fine_Tune_v18"
     # Mid-ckpts are named step_N_*; map to v18 when that ckpt dir exists.

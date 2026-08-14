@@ -1,0 +1,22 @@
+subnet:
+  network: finney
+  netuid: 80
+  subtensor_endpoint: ''
+  wallet_path: ''
+  coldkey: ai
+  hotkey: kkk
+  hotkey_ss58: 5GQydi7KcTc8gtHfSAJfrJQ7xKLZPXfdpnEqBRVeJ37DuryX
+  wallet_password: ''
+urls:
+  control_json: https://api.openroboto.ai/control.json
+  dataset_train: https://api.openroboto.ai/train.json
+  dataset_val: https://api.openroboto.ai/val.json
+model:
+  vla_model_id: pi05
+  vla_checkpoint_path: /root/OpenRobot/cache/pi05_base_pytorch
+  cache_dir: /root/OpenRobot/cache
+huggingface:
+  token: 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
+  username: joseneto023dev
+log_level: INFO
+log_dir: /root/OpenRobot/logs

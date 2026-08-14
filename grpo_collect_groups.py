@@ -92,6 +92,19 @@ def parse_args():
     p.add_argument("--suites", default="libero_10_swap,libero_goal_swap")
     p.add_argument("--group-size", type=int, default=8, help="Rollouts per (task, init) group (larger → more mixed)")
     p.add_argument("--trials-per-task", type=int, default=4, help="Distinct init states per task")
+    p.add_argument(
+        "--init-offset",
+        type=int,
+        default=0,
+        help="First init-state index to roll out from. Local eval scores states 0..num_trials-1, "
+        "so collecting from >=10 keeps the local score an honest held-out measurement.",
+    )
+    p.add_argument(
+        "--shard-tag",
+        default="",
+        help="Unique suffix for this shard's output files. Parallel shards share --out-dir and "
+        "restart ep_idx at 0, so without a distinct tag they overwrite each other.",
+    )
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--replan-steps", type=int, default=5)
     p.add_argument("--num-steps-wait", type=int, default=10)
@@ -114,6 +127,13 @@ def parse_args():
         type=int,
         default=0,
         help="Stop early once this many mixed (0<mean<1) groups are collected (0=disabled)",
+    )
+    p.add_argument(
+        "--keep-all-episodes",
+        action="store_true",
+        help="Keep every rollout on disk. Off by default: an episode is ~22 MB, and only "
+        "positive-advantage episodes are ever trained on, so the rest are deleted as soon "
+        "as the group closes and its advantages are known.",
     )
     return p.parse_args()
 
@@ -177,8 +197,11 @@ def run_episode(env, client, prompt, init_state, max_steps, args):
     return False, frames
 
 
-def _save_episode(out_dir: pathlib.Path, ep_idx: int, suite: str, task_id: int, trial: int, member: int, frames):
-    path = out_dir / f"ep_{ep_idx:05d}_{suite}_t{task_id:02d}_tr{trial:02d}_g{member:02d}.npz"
+def _save_episode(
+    out_dir: pathlib.Path, ep_idx: int, suite: str, task_id: int, trial: int, member: int, frames, tag: str = ""
+):
+    suffix = f"_{tag}" if tag else ""
+    path = out_dir / f"ep_{ep_idx:05d}{suffix}_{suite}_t{task_id:02d}_tr{trial:02d}_g{member:02d}.npz"
     np.savez_compressed(
         path,
         image=np.stack([f["image"] for f in frames]),
@@ -201,25 +224,31 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     suites = [s.strip() for s in args.suites.split(",") if s.strip()]
 
+    want_task_ids = {int(t) for t in args.task_ids.split(",") if t.strip()} or None
+    tag = args.shard_tag.strip()
+
     client = _websocket_client_policy.WebsocketClientPolicy(args.host, args.port)
-    groups_path = out_dir / "groups.jsonl"
+    # Shard-scoped filenames: grpo_build_dataset.py globs groups*.jsonl, so parallel
+    # shards each write their own file instead of truncating a shared one.
+    groups_path = out_dir / (f"groups_{tag}.jsonl" if tag else "groups.jsonl")
     manifest = {
         "suites": suites,
+        "task_ids": sorted(want_task_ids) if want_task_ids else "all",
         "group_size": args.group_size,
         "trials_per_task": args.trials_per_task,
+        "init_offset": args.init_offset,
+        "shard_tag": tag,
         "created_at": time.time(),
         "reward": "mujoco_done_success",
     }
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    (out_dir / (f"manifest_{tag}.json" if tag else "manifest.json")).write_text(json.dumps(manifest, indent=2))
 
     ep_idx = 0
     n_groups = 0
     n_success = 0
     n_rollouts = 0
     n_mixed = 0
-    task_id_filter = None
-    if args.task_ids.strip():
-        task_id_filter = {int(x.strip()) for x in args.task_ids.split(",") if x.strip()}
+    n_pruned = 0
 
     benchmark_dict = benchmark.get_benchmark_dict()
     with groups_path.open("w") as gf:
@@ -236,7 +265,7 @@ def main():
             )
 
             for task_id in range(task_suite.n_tasks):
-                if task_id_filter is not None and task_id not in task_id_filter:
+                if want_task_ids is not None and task_id not in want_task_ids:
                     continue
                 if args.max_groups and n_groups >= args.max_groups:
                     break
@@ -244,10 +273,28 @@ def main():
                     break
                 task = task_suite.get_task(task_id)
                 initial_states = task_suite.get_task_init_states(task_id)
-                n_trials = min(args.trials_per_task, len(initial_states))
+                offset = min(args.init_offset, max(0, len(initial_states) - 1))
+                if offset != args.init_offset:
+                    logging.warning(
+                        "[%s/task%02d] only %d init states; clamping --init-offset %d -> %d",
+                        suite_name,
+                        task_id,
+                        len(initial_states),
+                        args.init_offset,
+                        offset,
+                    )
+                n_trials = min(args.trials_per_task, len(initial_states) - offset)
                 env = _get_env(task, LIBERO_ENV_RESOLUTION, args.seed)
                 prompt = str(env.language_instruction)
-                logging.info("[%s/task%02d] prompt=%r trials=%d", suite_name, task_id, prompt[:80], n_trials)
+                logging.info(
+                    "[%s/task%02d] prompt=%r trials=%d init_states=%d..%d",
+                    suite_name,
+                    task_id,
+                    prompt[:80],
+                    n_trials,
+                    offset,
+                    offset + n_trials - 1,
+                )
 
                 skip_rest_of_task = False
                 for trial in range(n_trials):
@@ -261,7 +308,7 @@ def main():
                     paths = []
                     for member in range(args.group_size):
                         ok, frames = run_episode(
-                            env, client, prompt, initial_states[trial], max_steps, args
+                            env, client, prompt, initial_states[offset + trial], max_steps, args
                         )
                         n_rollouts += 1
                         if not frames:
@@ -276,7 +323,7 @@ def main():
                         else:
                             reward = 1.0 if ok else 0.0
                             path = _save_episode(
-                                out_dir, ep_idx, suite_name, task_id, trial, member, frames
+                                out_dir, ep_idx, suite_name, task_id, trial, member, frames, tag
                             )
                             ep_idx += 1
                             logging.info(
@@ -303,10 +350,26 @@ def main():
                     if 0.0 < mean_r < 1.0:
                         n_mixed += 1
 
+                    # Only positive-advantage episodes reach the dataset (see
+                    # grpo_build_dataset.py), so everything else is dead weight on a
+                    # disk that also has to hold two 7 GB checkpoints. Drop it now and
+                    # null the path so the builder skips it.
+                    if not args.keep_all_episodes:
+                        for idx, (adv, path_str) in enumerate(zip(advantages, paths)):
+                            if path_str and adv <= 0.0:
+                                try:
+                                    pathlib.Path(path_str).unlink()
+                                    n_pruned += 1
+                                except OSError as exc:
+                                    logging.warning("could not prune %s: %s", path_str, exc)
+                                paths[idx] = None
+
                     rec = {
                         "suite": suite_name,
                         "task_id": task_id,
                         "trial": trial,
+                        "init_state": offset + trial,
+                        "shard_tag": tag,
                         "prompt": prompt,
                         "rewards": rewards,
                         "advantages": advantages,
@@ -318,12 +381,13 @@ def main():
                     gf.flush()
                     n_groups += 1
                     logging.info(
-                        "  => group#%d mean_reward=%.2f successes=%d/%d mixed_so_far=%d",
+                        "  => group#%d mean_reward=%.2f successes=%d/%d mixed_so_far=%d kept=%d",
                         n_groups,
                         mean_r,
                         int(sum(rewards)),
                         len(rewards),
                         n_mixed,
+                        sum(1 for p in paths if p),
                     )
 
                     if args.skip_all_fail and mean_r <= 0.0:
@@ -347,9 +411,11 @@ def main():
         "successes": n_success,
         "mixed_groups": n_mixed,
         "success_rate": (n_success / n_rollouts) if n_rollouts else 0.0,
+        "pruned_episodes": n_pruned,
+        "shard_tag": tag,
         "out_dir": str(out_dir),
     }
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    (out_dir / (f"summary_{tag}.json" if tag else "summary.json")).write_text(json.dumps(summary, indent=2))
     logging.info("DONE %s", summary)
 
 

@@ -1,0 +1,1260 @@
+{
+  "model": "/root/OpenRobot/cache/pi05_king_current",
+  "model_family": "openpi",
+  "commit_id": "local",
+  "checkpoint_dir": "/root/OpenRobot/cache/peer_models/Roboterr__pi05-4xJrD6TomxRp@da71922505cb",
+  "benchmark": "libero_pro",
+  "prompt_source": "env",
+  "config": "pi05_libero",
+  "num_trials_per_task": 10,
+  "seed": 7,
+  "init_states_root": null,
+  "init_seed": null,
+  "init_states_mix": false,
+  "gpus": [
+    0
+  ],
+  "workers_per_gpu": 4,
+  "server_impl": "batched",
+  "wall_time_s": 131.5,
+  "timestamp": "2026-08-12T00:58:25.964027+00:00",
+  "suites": {
+    "libero_10_lan": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_10_object": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_10_swap": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_10_task": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_goal_lan": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_goal_object": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_goal_swap": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_goal_task": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_object_lan": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_object_object": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_object_swap": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_object_task": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_spatial_lan": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_spatial_object": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_spatial_swap": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    },
+    "libero_spatial_task": {
+      "tasks": 10,
+      "failed_tasks": 10,
+      "episodes": 0,
+      "successes": 0,
+      "success_rate": null
+    }
+  },
+  "total_episodes": 0,
+  "total_successes": 0,
+  "total_success_rate": null,
+  "tasks": {
+    "libero_10_lan_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 0
+    },
+    "libero_10_lan_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 1
+    },
+    "libero_10_lan_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 2
+    },
+    "libero_10_lan_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 3
+    },
+    "libero_10_lan_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 4
+    },
+    "libero_10_lan_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 5
+    },
+    "libero_10_lan_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 6
+    },
+    "libero_10_lan_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 7
+    },
+    "libero_10_lan_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 8
+    },
+    "libero_10_lan_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_lan",
+      "task_id": 9
+    },
+    "libero_10_object_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 0
+    },
+    "libero_10_object_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 1
+    },
+    "libero_10_object_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 2
+    },
+    "libero_10_object_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 3
+    },
+    "libero_10_object_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 4
+    },
+    "libero_10_object_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 5
+    },
+    "libero_10_object_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 6
+    },
+    "libero_10_object_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 7
+    },
+    "libero_10_object_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 8
+    },
+    "libero_10_object_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_object",
+      "task_id": 9
+    },
+    "libero_10_swap_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 0
+    },
+    "libero_10_swap_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 1
+    },
+    "libero_10_swap_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 2
+    },
+    "libero_10_swap_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 3
+    },
+    "libero_10_swap_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 4
+    },
+    "libero_10_swap_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 5
+    },
+    "libero_10_swap_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 6
+    },
+    "libero_10_swap_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 7
+    },
+    "libero_10_swap_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 8
+    },
+    "libero_10_swap_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_swap",
+      "task_id": 9
+    },
+    "libero_10_task_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 0
+    },
+    "libero_10_task_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 1
+    },
+    "libero_10_task_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 2
+    },
+    "libero_10_task_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 3
+    },
+    "libero_10_task_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 4
+    },
+    "libero_10_task_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 5
+    },
+    "libero_10_task_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 6
+    },
+    "libero_10_task_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 7
+    },
+    "libero_10_task_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 8
+    },
+    "libero_10_task_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_10_task",
+      "task_id": 9
+    },
+    "libero_goal_lan_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 0
+    },
+    "libero_goal_lan_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 1
+    },
+    "libero_goal_lan_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 2
+    },
+    "libero_goal_lan_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 3
+    },
+    "libero_goal_lan_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 4
+    },
+    "libero_goal_lan_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 5
+    },
+    "libero_goal_lan_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 6
+    },
+    "libero_goal_lan_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 7
+    },
+    "libero_goal_lan_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 8
+    },
+    "libero_goal_lan_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_lan",
+      "task_id": 9
+    },
+    "libero_goal_object_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 0
+    },
+    "libero_goal_object_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 1
+    },
+    "libero_goal_object_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 2
+    },
+    "libero_goal_object_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 3
+    },
+    "libero_goal_object_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 4
+    },
+    "libero_goal_object_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 5
+    },
+    "libero_goal_object_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 6
+    },
+    "libero_goal_object_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 7
+    },
+    "libero_goal_object_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 8
+    },
+    "libero_goal_object_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_object",
+      "task_id": 9
+    },
+    "libero_goal_swap_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 0
+    },
+    "libero_goal_swap_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 1
+    },
+    "libero_goal_swap_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 2
+    },
+    "libero_goal_swap_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 3
+    },
+    "libero_goal_swap_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 4
+    },
+    "libero_goal_swap_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 5
+    },
+    "libero_goal_swap_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 6
+    },
+    "libero_goal_swap_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 7
+    },
+    "libero_goal_swap_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 8
+    },
+    "libero_goal_swap_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_swap",
+      "task_id": 9
+    },
+    "libero_goal_task_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 0
+    },
+    "libero_goal_task_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 1
+    },
+    "libero_goal_task_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 2
+    },
+    "libero_goal_task_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 3
+    },
+    "libero_goal_task_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 4
+    },
+    "libero_goal_task_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 5
+    },
+    "libero_goal_task_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 6
+    },
+    "libero_goal_task_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 7
+    },
+    "libero_goal_task_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 8
+    },
+    "libero_goal_task_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_goal_task",
+      "task_id": 9
+    },
+    "libero_object_lan_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 0
+    },
+    "libero_object_lan_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 1
+    },
+    "libero_object_lan_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 2
+    },
+    "libero_object_lan_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 3
+    },
+    "libero_object_lan_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 4
+    },
+    "libero_object_lan_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 5
+    },
+    "libero_object_lan_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 6
+    },
+    "libero_object_lan_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 7
+    },
+    "libero_object_lan_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 8
+    },
+    "libero_object_lan_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_lan",
+      "task_id": 9
+    },
+    "libero_object_object_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 0
+    },
+    "libero_object_object_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 1
+    },
+    "libero_object_object_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 2
+    },
+    "libero_object_object_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 3
+    },
+    "libero_object_object_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 4
+    },
+    "libero_object_object_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 5
+    },
+    "libero_object_object_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 6
+    },
+    "libero_object_object_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 7
+    },
+    "libero_object_object_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 8
+    },
+    "libero_object_object_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_object",
+      "task_id": 9
+    },
+    "libero_object_swap_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 0
+    },
+    "libero_object_swap_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 1
+    },
+    "libero_object_swap_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 2
+    },
+    "libero_object_swap_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 3
+    },
+    "libero_object_swap_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 4
+    },
+    "libero_object_swap_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 5
+    },
+    "libero_object_swap_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 6
+    },
+    "libero_object_swap_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 7
+    },
+    "libero_object_swap_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 8
+    },
+    "libero_object_swap_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_swap",
+      "task_id": 9
+    },
+    "libero_object_task_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 0
+    },
+    "libero_object_task_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 1
+    },
+    "libero_object_task_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 2
+    },
+    "libero_object_task_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 3
+    },
+    "libero_object_task_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 4
+    },
+    "libero_object_task_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 5
+    },
+    "libero_object_task_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 6
+    },
+    "libero_object_task_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 7
+    },
+    "libero_object_task_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 8
+    },
+    "libero_object_task_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_object_task",
+      "task_id": 9
+    },
+    "libero_spatial_lan_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 0
+    },
+    "libero_spatial_lan_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 1
+    },
+    "libero_spatial_lan_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 2
+    },
+    "libero_spatial_lan_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 3
+    },
+    "libero_spatial_lan_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 4
+    },
+    "libero_spatial_lan_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 5
+    },
+    "libero_spatial_lan_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 6
+    },
+    "libero_spatial_lan_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 7
+    },
+    "libero_spatial_lan_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 8
+    },
+    "libero_spatial_lan_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_lan",
+      "task_id": 9
+    },
+    "libero_spatial_object_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 0
+    },
+    "libero_spatial_object_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 1
+    },
+    "libero_spatial_object_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 2
+    },
+    "libero_spatial_object_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 3
+    },
+    "libero_spatial_object_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 4
+    },
+    "libero_spatial_object_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 5
+    },
+    "libero_spatial_object_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 6
+    },
+    "libero_spatial_object_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 7
+    },
+    "libero_spatial_object_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 8
+    },
+    "libero_spatial_object_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_object",
+      "task_id": 9
+    },
+    "libero_spatial_swap_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 0
+    },
+    "libero_spatial_swap_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 1
+    },
+    "libero_spatial_swap_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 2
+    },
+    "libero_spatial_swap_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 3
+    },
+    "libero_spatial_swap_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 4
+    },
+    "libero_spatial_swap_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 5
+    },
+    "libero_spatial_swap_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 6
+    },
+    "libero_spatial_swap_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 7
+    },
+    "libero_spatial_swap_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 8
+    },
+    "libero_spatial_swap_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_swap",
+      "task_id": 9
+    },
+    "libero_spatial_task_task00": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 0
+    },
+    "libero_spatial_task_task01": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 1
+    },
+    "libero_spatial_task_task02": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 2
+    },
+    "libero_spatial_task_task03": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 3
+    },
+    "libero_spatial_task_task04": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 4
+    },
+    "libero_spatial_task_task05": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 5
+    },
+    "libero_spatial_task_task06": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 6
+    },
+    "libero_spatial_task_task07": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 7
+    },
+    "libero_spatial_task_task08": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 8
+    },
+    "libero_spatial_task_task09": {
+      "status": "failed",
+      "gpu": 0,
+      "attempts": 2,
+      "task_suite_name": "libero_spatial_task",
+      "task_id": 9
+    }
+  }
+}

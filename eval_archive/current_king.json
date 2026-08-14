@@ -1,0 +1,23 @@
+{
+  "fetched_at": "2026-08-12T19:52:42.575820+00:00",
+  "round_id": 1,
+  "hf_repo": "Roboterr/pi05-4xJrD6TomxRp",
+  "revision": "da71922505cbd397194fddc4221c4c0172544f5b",
+  "model_name": "pi05-4xJrD6TomxRp",
+  "display_name": "5Gpih1hDAz9F",
+  "hotkey": "5Gpih1hDAz9Fu4qDBwwLzh4VhDGWmKGYPEXg4xJrD6TomxRp",
+  "miner_uid": 218,
+  "submission_id": "task_5Gpih1hDAz9Fu4qDBwwLzh4VhDGWmKGYPEXg4xJrD6TomxRp_1",
+  "official_score": 0.8298,
+  "champion_margin": 0.02,
+  "required_to_dethrone": 0.8498,
+  "tasks_passed": {
+    "passed": 12,
+    "total": 12
+  },
+  "baseline_score": 0.502917,
+  "baseline_hf_repo": "openroboto-ai/pi05-libero-pytorch",
+  "local_dir": "/root/OpenRobot/cache/pi05_king_current",
+  "local_ready": true,
+  "hf_url": "https://huggingface.co/Roboterr/pi05-4xJrD6TomxRp/tree/da71922505cbd397194fddc4221c4c0172544f5b"
+}

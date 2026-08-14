@@ -127,6 +127,14 @@ def parse_args():
     p.add_argument("--lora-r", type=int, default=16)
     p.add_argument("--lora-alpha", type=int, default=0, help="Default 2*r when 0")
     p.add_argument("--lora-dropout", type=float, default=0.05)
+    p.add_argument(
+        "--lora-scope",
+        choices=("lm_expert", "expert"),
+        default="lm_expert",
+        help="Which towers LoRA may touch: lm_expert = language model + action expert "
+        "(can fix grounding, can bleed); expert = action expert only (cannot bleed into "
+        "the language tower). Vision is frozen either way.",
+    )
     p.add_argument("--adapter-dir", type=str, default="", help="Optional dir to also save raw PEFT adapters")
     p.add_argument("--log-interval", type=int, default=25)
     p.add_argument("--no-grad-checkpointing", action="store_true")
@@ -213,8 +221,18 @@ def build_mixed_dataset(train_cfg, model_cfg, suite_weight_map, repo_id: str, ex
     return combined, sampler, primary_cfg
 
 
-def collect_lora_target_names(model: torch.nn.Module) -> list[str]:
-    """Full module paths for language + action-expert Linear projs (exclude vision)."""
+def collect_lora_target_names(model: torch.nn.Module, scope: str = "lm_expert") -> list[str]:
+    """Full module paths for the Linear projs LoRA may touch (vision always excluded).
+
+    scope="lm_expert": language model + action expert. Needed when the failure is one
+        of *grounding* — resolving the language referent to a relocated object, which
+        is what the LIBERO-Pro *_swap perturbations break. The language tower is also
+        what generalises across the other 15 cells, so damaging it is what produces
+        broad cross-cell bleed.
+    scope="expert": action expert only. Cannot re-ground, but cannot bleed into the
+        language tower either — the conservative option when a run gains on the target
+        cells and loses everywhere else.
+    """
     want_suffix = (
         "q_proj",
         "k_proj",
@@ -224,23 +242,29 @@ def collect_lora_target_names(model: torch.nn.Module) -> list[str]:
         "up_proj",
         "down_proj",
     )
+    if scope == "expert":
+        want_parts = ("gemma_expert",)
+    elif scope == "lm_expert":
+        want_parts = ("language_model", "gemma_expert")
+    else:
+        raise SystemExit(f"Unknown --lora-scope {scope!r} (expected lm_expert or expert)")
+
     targets: list[str] = []
     for name, module in model.named_modules():
         if not isinstance(module, torch.nn.Linear):
             continue
         if "vision_tower" in name or "vision_model" in name:
             continue
-        # language_model or gemma_expert only
-        if "language_model" not in name and "gemma_expert" not in name:
+        if not any(part in name for part in want_parts):
             continue
         if name.rsplit(".", 1)[-1] in want_suffix:
             targets.append(name)
     return targets
 
 
-def apply_lora(model: torch.nn.Module, *, r: int, alpha: int, dropout: float) -> torch.nn.Module:
-    """Inject LoRA into language + action-expert projections; vision stays untouched."""
-    targets = collect_lora_target_names(model)
+def apply_lora(model: torch.nn.Module, *, r: int, alpha: int, dropout: float, scope: str = "lm_expert") -> torch.nn.Module:
+    """Inject LoRA into the in-scope projections; vision stays untouched."""
+    targets = collect_lora_target_names(model, scope)
     if not targets:
         raise SystemExit("No LoRA target Linear modules found on PI0Pytorch")
     cfg = LoraConfig(
@@ -253,7 +277,7 @@ def apply_lora(model: torch.nn.Module, *, r: int, alpha: int, dropout: float) ->
         modules_to_save=["action_in_proj", "action_out_proj", "time_mlp_in", "time_mlp_out"],
     )
     print(f"   -> Injecting LoRA r={r} alpha={alpha} dropout={dropout}")
-    print(f"   -> target Linear modules: {len(targets)} (language_model + gemma_expert)")
+    print(f"   -> target Linear modules: {len(targets)} (scope={scope})")
     print(f"   -> sample targets: {targets[:3]}")
     model = inject_adapter_in_model(cfg, model, adapter_name="default")
     return model
@@ -391,7 +415,7 @@ def main():
     print(f"   Steps:            {args.steps}")
     print(f"   Batch size:       {args.batch_size}")
     print(f"   LR:               {args.lr} (warmup {args.warmup_steps})")
-    print(f"   LoRA:             r={args.lora_r} alpha={args.lora_alpha} dropout={args.lora_dropout}")
+    print(f"   LoRA:             r={args.lora_r} alpha={args.lora_alpha} dropout={args.lora_dropout} scope={args.lora_scope}")
     print(f"   Base checkpoint:  {args.base_dir}")
     print(f"   Primary repo:     {args.repo_id}")
     print(f"   Extra repo:       {args.extra_repo_id or '(none)'} weight={args.extra_weight}")
@@ -450,7 +474,9 @@ def main():
     st.load_model(model, base_weights_path)
     print(f"   -> Loaded base weights from {base_weights_path}")
 
-    model = apply_lora(model, r=args.lora_r, alpha=args.lora_alpha, dropout=args.lora_dropout)
+    model = apply_lora(
+        model, r=args.lora_r, alpha=args.lora_alpha, dropout=args.lora_dropout, scope=args.lora_scope
+    )
     model = model.to(device)
 
     if not args.no_grad_checkpointing and hasattr(model, "gradient_checkpointing_enable"):
@@ -483,6 +509,7 @@ def main():
                 "r": args.lora_r,
                 "alpha": args.lora_alpha,
                 "dropout": args.lora_dropout,
+                "scope": args.lora_scope,
                 "merged": True,
             },
             "metrics": {

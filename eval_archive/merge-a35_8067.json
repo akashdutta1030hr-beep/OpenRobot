@@ -1,0 +1,66 @@
+{
+  "mode": "real_validator_harness",
+  "model_dir": "/root/OpenRobot/tmp/pi05-challenger-build",
+  "benchmark": "libero_pro_custom_1",
+  "runtime_benchmark": "libero_pro",
+  "num_trials": 10,
+  "init_seed": null,
+  "workers_per_gpu": 6,
+  "server_impl": "batched",
+  "max_batch": 4,
+  "save_videos": 0,
+  "run_dir": "/root/OpenRobot/tmp/real_eval_runs/pi05-challenger-build_libero_pro_20260812T051008Z",
+  "summary_path": "/root/OpenRobot/tmp/real_eval_runs/pi05-challenger-build_libero_pro_20260812T051008Z/summary.json",
+  "total_score": 0.806667,
+  "env_scores": [
+    {
+      "env_name": "libero_spatial",
+      "score": 0.915,
+      "samples": 400,
+      "duration_sec": 15331.0,
+      "error": ""
+    },
+    {
+      "env_name": "libero_object",
+      "score": 0.9275,
+      "samples": 400,
+      "duration_sec": 21316.6,
+      "error": ""
+    },
+    {
+      "env_name": "libero_goal",
+      "score": 0.7125,
+      "samples": 400,
+      "duration_sec": 21280.3,
+      "error": ""
+    },
+    {
+      "env_name": "libero_10",
+      "score": 0.545,
+      "samples": 400,
+      "duration_sec": 47655.4,
+      "error": ""
+    },
+    {
+      "env_name": "libero_object_swap",
+      "score": 0.98,
+      "samples": 100,
+      "duration_sec": 6183.6,
+      "error": ""
+    },
+    {
+      "env_name": "libero_spatial_swap",
+      "score": 0.76,
+      "samples": 100,
+      "duration_sec": 4837.3,
+      "error": ""
+    }
+  ],
+  "king_score": 0.8298,
+  "king_margin": 0.02,
+  "required_to_dethrone": 0.8498,
+  "delta_vs_king": -0.023133,
+  "beats_king": false,
+  "duration_sec": 9210.5,
+  "scored_at": "2026-08-12T07:43:39.523504+00:00"
+}
