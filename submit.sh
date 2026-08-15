@@ -45,8 +45,8 @@ HOTKEY_SS58="${HOTKEY_SS58:-5E9dGEA9i2382kocUdCfxReCXAajzdzHKdW7aAxJBYQz5qqu}"
 COLDKEY="${COLDKEY:-ai}"
 HOTKEY_NAME="${HOTKEY_NAME:-aiu21}"
 STATE_DIR="${SUBNET}/state"
-PYTHON_LOCAL="${ROOT}/local-venv/bin/python3"
-PYTHON_SUBNET="${SUBNET}/.venv/bin/python3"
+PYTHON_LOCAL="/usr/bin/python3"
+PYTHON_SUBNET="/usr/bin/python3"
 export PATH="${HOME}/.local/bin:${PATH}"
 export PYTHONUNBUFFERED=1
 export HF_HUB_DISABLE_PROGRESS_BARS=1
@@ -58,14 +58,8 @@ log()  { printf '[openrobot-submit] %s\n' "$*"; }
 die()  { log "ERROR: $*"; exit 1; }
 
 ensure_subnet_venv() {
-  if [[ ! -x "${PYTHON_SUBNET}" ]]; then
-    log "Creating openroboto-subnet/.venv ..."
-    python3 -m venv "${SUBNET}/.venv"
-    "${SUBNET}/.venv/bin/pip" install -q -U pip
-    "${SUBNET}/.venv/bin/pip" install -q -r "${SUBNET}/requirements.txt"
-  fi
   "${PYTHON_SUBNET}" -c "import bittensor, yaml, huggingface_hub" \
-    || die "subnet venv missing deps"
+    || die "system python missing bittensor/yaml/huggingface_hub"
 }
 
 ensure_miner_yaml() {
@@ -171,6 +165,7 @@ seed_round_state() {
   [[ -f "${MODEL_DIR}/model.safetensors" || -d "${MODEL_DIR}/params" ]] \
     || die "MODEL_DIR needs model.safetensors or params/"
   ROUND="${ROUND}" MODEL_DIR="${MODEL_DIR}" STATE_DIR="${STATE_DIR}" FORCE_SUBMIT="${FORCE_SUBMIT}" \
+  HOTKEY_SS58="${HOTKEY_SS58}" \
   "${PYTHON_LOCAL}" - <<'PY'
 import json, os
 from pathlib import Path
@@ -184,13 +179,21 @@ ri = model_dir / "round_info.json"
 if ri.exists():
     metrics = (json.loads(ri.read_text()).get("metrics") or {})
 existing = json.loads(path.read_text()) if path.exists() else {}
+hotkey = os.environ.get("HOTKEY_SS58", "")
 state = {**existing, "round": round_num, "round_output": str(model_dir),
          "training_metrics": metrics or existing.get("training_metrics") or {},
-         "status": "completed", "updated_at": datetime.now(timezone.utc).isoformat()}
-if os.environ.get("FORCE_SUBMIT") == "1":
+         "status": "completed", "updated_at": datetime.now(timezone.utc).isoformat(),
+         "hotkey_ss58": hotkey or existing.get("hotkey_ss58")}
+wrong_wallet = bool(hotkey and existing.get("hotkey_ss58") and existing.get("hotkey_ss58") != hotkey)
+if os.environ.get("FORCE_SUBMIT") == "1" or wrong_wallet:
     state["step"] = "train"
-    for k in ("burn_tx_hash", "burn_block", "hf_repo_id", "hf_url", "hf_commit"):
+    for k in ("burn_tx_hash", "burn_block"):
         state.pop(k, None)
+    if wrong_wallet:
+        print("dropped burn receipt: state hotkey !=", hotkey[-12:])
+    for k in ("hf_repo_id", "hf_url", "hf_commit"):
+        if os.environ.get("FORCE_SUBMIT") == "1":
+            state.pop(k, None)
 path.write_text(json.dumps(state, indent=2))
 print("seeded", path)
 PY

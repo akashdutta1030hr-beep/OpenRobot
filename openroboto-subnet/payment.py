@@ -30,26 +30,79 @@ except ImportError:
     HAS_BT = False
 
 
+def _ext_hash(ext) -> str:
+    if ext is None:
+        return ""
+    if isinstance(ext, dict):
+        raw = ext.get("extrinsic_hash") or ext.get("hash") or ""
+    else:
+        raw = getattr(ext, "extrinsic_hash", None) or getattr(ext, "hash", "") or ""
+    if isinstance(raw, bytes):
+        return raw.hex()
+    return str(raw).replace("0x", "")
+
+
+def _parse_extrinsic_id(extrinsic_id: str | None) -> tuple[int, int]:
+    if not extrinsic_id or "-" not in str(extrinsic_id):
+        return 0, -1
+    block_s, idx_s = str(extrinsic_id).split("-", 1)
+    return int(block_s), int(idx_s)
+
+
+def _block_payload(subtensor, block_number: int = 0, block_hash: str | None = None) -> dict:
+    """Fetch a block via v11 Client, falling back to the old substrate handle."""
+    if hasattr(subtensor, "block_info"):
+        try:
+            kwargs = {}
+            if block_number:
+                kwargs["block"] = block_number
+            info = subtensor.block_info(**kwargs) if kwargs else subtensor.block_info()
+            if info is not None:
+                return {
+                    "header": getattr(info, "header", None) or {"number": getattr(info, "number", 0)},
+                    "extrinsics": list(getattr(info, "extrinsics", None) or []),
+                }
+        except Exception:
+            pass
+    client = getattr(subtensor, "_client", None)
+    substrate = getattr(client, "_substrate", None) if client is not None else None
+    if substrate is not None and hasattr(subtensor, "_call"):
+        try:
+            raw = subtensor._call(
+                substrate.get_block(
+                    block_number=block_number or None,
+                    block_hash=block_hash,
+                )
+            )
+            if raw:
+                return raw
+        except Exception:
+            pass
+    old = getattr(subtensor, "substrate", None)
+    if old is not None:
+        if block_number:
+            return old.get_block(block_number=block_number) or {}
+        return old.get_block() or {}
+    return {}
+
+
 def _lookup_tx_block(subtensor, tx_hash: str, max_retries: int = 5, wait_sec: float = 2.0) -> int:
-    """Look up block number for a tx_hash by scanning recent blocks.
-    Used when the v11 SDK doesn't return block_number directly.
-    Retries with a short wait because the tx may still be propagating."""
+    """Look up block number for a tx_hash by scanning recent blocks."""
     import time
-    tx_hash_clean = tx_hash.replace("0x", "")
+    tx_hash_clean = (tx_hash or "").replace("0x", "")
     for attempt in range(max_retries):
         try:
-            current = subtensor.substrate.get_block()
+            current = _block_payload(subtensor)
             if not current:
                 time.sleep(wait_sec)
                 continue
-            current_num = current["header"]["number"]
+            current_num = int((current.get("header") or {}).get("number") or 0)
             for bn in range(current_num, max(0, current_num - 15), -1):
-                block = subtensor.substrate.get_block(block_number=bn)
+                block = _block_payload(subtensor, block_number=bn)
                 if not block:
                     continue
-                for ext in block.get("extrinsics", []):
-                    ext_h = ext.get("extrinsic_hash", "")
-                    if ext_h == tx_hash or ext_h == tx_hash_clean or ext_h == "0x" + tx_hash_clean:
+                for ext in block.get("extrinsics", []) or []:
+                    if _ext_hash(ext) in {tx_hash_clean, tx_hash, "0x" + tx_hash_clean}:
                         return bn
             if attempt < max_retries - 1:
                 time.sleep(wait_sec)
@@ -95,7 +148,14 @@ def execute_stake_burn(
     )
 
     try:
-        # Always use v10 raw extrinsic — waits for inclusion and returns block_number
+        if hasattr(bt, "intents") and hasattr(bt.intents, "StakeBurn"):
+            result = _sync_execute_v11(
+                subtensor, wallet, netuid, amount_tao, hk,
+                limit_price_rao=limit_price_rao,
+            )
+            if result is not None:
+                return result
+            logger.warning("v11 StakeBurn did not submit — trying v10 fallback")
         return _sync_execute_fallback(
             subtensor, wallet, netuid, amount_tao, hk,
             limit_price_rao=limit_price_rao,
@@ -108,22 +168,54 @@ def execute_stake_burn(
         return None
 
 
-async def _async_execute(intent, wallet) -> dict:
-    """Execute stake burn using v11 async Client."""
-    try:
-        async with bt.Client("finney") as client:
-            result = await client.execute(intent, wallet)
-            return {
-                "success": getattr(result, "success", False),
-                "extrinsic_hash": getattr(result, "extrinsic_hash", None),
-                "block_hash": getattr(result, "block_hash", None),
-                "error": getattr(getattr(result, "error", None), "__dict__", {}),
-            }
-    except Exception as e:
-        return {
-            "success": False,
-            "error": {"code": "exec_error", "remediation": str(e)},
-        }
+def _sync_execute_v11(
+    subtensor, wallet, netuid: int, amount_tao: float, hotkey_ss58: str,
+    limit_price_rao: int = 0,
+) -> Optional[dict]:
+    """Submit add_stake_burn via bittensor 11 StakeBurn intent."""
+    logger.info("🔧 Using v11 StakeBurn intent...")
+    intent = bt.intents.StakeBurn(
+        netuid=netuid,
+        amount_tao=amount_tao,
+        hotkey_ss58=hotkey_ss58,
+        limit_price=limit_price_rao if limit_price_rao and limit_price_rao > 0 else None,
+    )
+    result = subtensor.execute(intent, wallet)
+    if not getattr(result, "success", False):
+        err = getattr(result, "error", None) or getattr(result, "message", "unknown")
+        logger.error(f"❌ Stake burn failed (v11): {err}")
+        return None
+
+    block_number, ext_idx = _parse_extrinsic_id(getattr(result, "extrinsic_id", None))
+    tx_hash = ""
+    if block_number:
+        block = _block_payload(
+            subtensor,
+            block_number=block_number,
+            block_hash=getattr(result, "block_hash", None),
+        )
+        extrinsics = block.get("extrinsics") or []
+        if 0 <= ext_idx < len(extrinsics):
+            tx_hash = _ext_hash(extrinsics[ext_idx])
+        if not tx_hash:
+            for ext in extrinsics:
+                h = _ext_hash(ext)
+                call = ext.get("call") if isinstance(ext, dict) else None
+                fn = ""
+                if isinstance(call, dict):
+                    fn = str(call.get("call_function") or "")
+                if "add_stake_burn" in fn and h:
+                    tx_hash = h
+                    break
+    if not tx_hash:
+        tx_hash = str(getattr(result, "block_hash", "") or "")
+    if not block_number:
+        block_number = _lookup_tx_block(subtensor, tx_hash) if tx_hash else 0
+
+    logger.info(
+        f"✅ Stake burn submitted (v11) | tx_hash={str(tx_hash)[:16]}... block={block_number}"
+    )
+    return {"tx_hash": tx_hash, "block_number": block_number}
 
 
 def _sync_execute_fallback(
@@ -135,8 +227,11 @@ def _sync_execute_fallback(
     """
     try:
         logger.info("🔧 Using v10 fallback (raw extrinsic)...")
+        substrate = getattr(subtensor, "substrate", None)
+        if substrate is None:
+            raise AttributeError("Subtensor has no substrate handle (bittensor 11+)")
 
-        call = subtensor.substrate.compose_call(
+        call = substrate.compose_call(
             call_module="SubtensorModule",
             call_function="add_stake_burn",
             call_params={
@@ -213,8 +308,7 @@ def verify_burn_on_chain(
         if burn_block <= 0:
             return {"verified": False, "error": "burn_block not provided"}
 
-        logger.info(f"[verify] checking tx={tx_hash[:16]}... at burn_block={burn_block}")
-        block = subtensor.substrate.get_block(block_number=burn_block)
+        block = _block_payload(subtensor, block_number=burn_block)
         if not block:
             return {"verified": False, "error": f"block {burn_block} not found"}
 

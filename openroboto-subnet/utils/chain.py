@@ -30,7 +30,22 @@ def get_subtensor(network: str = "finney", endpoint: Optional[str] = None):
     logger.debug(f"[get_subtensor] calling bt.Subtensor(network={network})...")
     sub = bt.Subtensor(network=network)
     logger.debug(f"[get_subtensor] bt.Subtensor() returned OK")
+    _patch_v11_block_helpers(sub)
     return sub
+
+
+def _patch_v11_block_helpers(sub) -> None:
+    """Bittensor 11 renamed get_current_block / get_block_hash."""
+    if not hasattr(sub, "get_current_block"):
+        sub.get_current_block = lambda: int(sub.block)
+
+    if not hasattr(sub, "get_block_hash"):
+        def _get_block_hash(block_number=None):
+            info = sub.block_info(block_number) if block_number is not None else sub.block_info()
+            if info is None:
+                return ""
+            return getattr(info, "hash", None) or (getattr(info, "header", {}) or {}).get("hash") or ""
+        sub.get_block_hash = _get_block_hash
 
 
 def get_wallet(coldkey: str = "default", hotkey: str = "default", path: str = "", password: str = ""):
@@ -93,7 +108,7 @@ def _submit_commitment(subtensor, wallet, netuid: int, data_bytes: bytes) -> dic
 
 
 def _submit_via_bigraw(subtensor, wallet, netuid: int, data_bytes: bytes) -> dict:
-    """Submit large payload (>127 bytes) using BigRaw type via publish_metadata_extrinsic."""
+    """Submit large payload using Commitments.set_commitment (bittensor 11)."""
     import sys
     try:
         from bittensor.core.extrinsics.serving import publish_metadata_extrinsic
@@ -112,18 +127,58 @@ def _submit_via_bigraw(subtensor, wallet, netuid: int, data_bytes: bytes) -> dic
         sys.stdout.flush()
         return _parse_result(result, subtensor)
     except Exception as e:
-        sys.stdout.write(f"[_submit_via_bigraw] FAIL: {type(e).__name__}: {e}\n")
+        sys.stdout.write(f"[_submit_via_bigraw] legacy helper unavailable: {type(e).__name__}: {e}\n")
+        sys.stdout.flush()
+        return _submit_via_v11_commitment(subtensor, wallet, netuid, data_bytes)
+
+
+def _commitment_info(data_bytes: bytes) -> dict:
+    n = len(data_bytes)
+    variant = {"BigRaw": data_bytes} if n > 128 else {f"Raw{n}": data_bytes}
+    return {"fields": [[variant]]}
+
+
+def _submit_via_v11_commitment(subtensor, wallet, netuid: int, data_bytes: bytes) -> dict:
+    import sys
+    try:
+        import bittensor as bt
+        info = _commitment_info(data_bytes)
+        call = bt.calls.Commitments.set_commitment(netuid=netuid, info=info)
+        sys.stdout.write(f"[_submit_via_v11] Commitments.set_commitment netuid={netuid} bytes={len(data_bytes)}\n")
+        sys.stdout.flush()
+        result = subtensor.submit_call(
+            call,
+            wallet,
+            signer="hotkey",
+            wait_for_inclusion=True,
+            wait_for_finalization=False,
+        )
+        sys.stdout.write(f"[_submit_via_v11] returned: type={type(result).__name__} success={getattr(result, 'success', None)} msg={getattr(result, 'message', '')}\n")
+        sys.stdout.flush()
+        return _parse_result(result, subtensor)
+    except Exception as e:
+        sys.stdout.write(f"[_submit_via_v11] FAIL: {type(e).__name__}: {e}\n")
         sys.stdout.flush()
         return {"ok": False, "extrinsic_hash": "", "block_height": 0, "extrinsic_index": 0, "extrinsic_ref": "", "fee_tao": 0.0}
 
 
 def _parse_result(result, subtensor) -> dict:
-    """Parse ExtrinsicResponse result into a dict."""
+    """Parse ExtrinsicResponse / ExtrinsicResult into a dict."""
     extrinsic_hash = ""
     block_height = 0
     extrinsic_index = 0
     fee_tao = 0.0
     if result:
+        if hasattr(result, "extrinsic_id") and result.extrinsic_id:
+            try:
+                block_s, idx_s = str(result.extrinsic_id).split("-", 1)
+                block_height = int(block_s)
+                extrinsic_index = int(idx_s)
+            except Exception:
+                pass
+        if hasattr(result, "block_hash") and result.block_hash and not extrinsic_hash:
+            # v11 ExtrinsicResult has block_hash + extrinsic_id, not extrinsic_hash
+            pass
         if hasattr(result, 'extrinsic_hash'):
             try:
                 extrinsic_hash = result.extrinsic_hash.hex() if isinstance(result.extrinsic_hash, bytes) else str(result.extrinsic_hash)
@@ -137,24 +192,32 @@ def _parse_result(result, subtensor) -> dict:
             except Exception:
                 pass
             try:
-                block_height = getattr(receipt, 'block_number', 0)
+                block_height = getattr(receipt, 'block_number', 0) or block_height
             except Exception:
                 pass
             try:
-                extrinsic_index = getattr(receipt, 'extrinsic_idx', 0)
+                extrinsic_index = getattr(receipt, 'extrinsic_idx', 0) or extrinsic_index
             except Exception:
                 pass
         if hasattr(result, 'extrinsic_fee') and result.extrinsic_fee:
             fee_tao = result.extrinsic_fee.tao
         elif hasattr(result, 'transaction_tao_fee') and result.transaction_tao_fee:
             fee_tao = result.transaction_tao_fee.tao
+        elif hasattr(result, "fee") and result.fee is not None:
+            try:
+                fee_tao = result.fee.tao
+            except Exception:
+                pass
 
     # Fallback to current block number
     try:
         if block_height == 0:
             block_height = subtensor.get_current_block()
     except Exception:
-        pass
+        try:
+            block_height = int(subtensor.block)
+        except Exception:
+            pass
 
     success = getattr(result, 'is_success', False) or getattr(result, 'success', False) or result is True
 

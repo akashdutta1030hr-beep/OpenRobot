@@ -14,7 +14,7 @@ module.exports = {
     {
       name: "openrobot-dashboard-api",
       cwd: backend,
-      script: path.join(backend, ".venv/bin/uvicorn"),
+      script: "uvicorn",
       args: `main:app --host ${API_HOST} --port ${API_PORT}`,
       interpreter: "none",
       autorestart: true,

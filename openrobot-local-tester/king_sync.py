@@ -662,6 +662,10 @@ def discover_models() -> list[dict[str, Any]]:
 
     # Named challenger builds (v2 hand-rolled, v3 real-pipeline, v4 weak-suite)
     for build_id, build_name in (
+        ("pi05-merge-edward56-CqAkpFWmxR1X-a30", "Selective soup α=0.30 (king ⊕ edward56)"),
+        ("pi05-merge-edward56-CqAkpFWmxR1X-a35", "Selective soup α=0.35 (king ⊕ edward56)"),
+        ("pi05-merge-edward56-CqAkpFWmxR1X-a40", "Selective soup α=0.40 (king ⊕ edward56)"),
+        ("pi05-merge-edward56-CqAkpFWmxR1X-a45", "Selective soup α=0.45 (king ⊕ edward56)"),
         ("pi05-challenger-v2", "My Challenger v2 (hand-rolled)"),
         ("pi05-challenger-v3", "My Challenger v3 (real-pipeline)"),
         ("pi05-challenger-v4", "Fine_Tune_v4"),

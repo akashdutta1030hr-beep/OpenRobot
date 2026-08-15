@@ -26,18 +26,10 @@ need_cmd python3
 need_cmd npm
 need_cmd node
 
-if [[ ! -d "$BACKEND/.venv" ]]; then
-  log "creating backend venv…"
-  python3 -m venv "$BACKEND/.venv"
-fi
-
-# shellcheck disable=SC1091
-source "$BACKEND/.venv/bin/activate"
-if ! python -c "import fastapi, uvicorn, httpx" >/dev/null 2>&1; then
+if ! python3 -c "import fastapi, uvicorn, httpx, pydantic_settings" >/dev/null 2>&1; then
   log "installing backend requirements…"
-  pip install -r "$BACKEND/requirements.txt"
+  python3 -m pip install --break-system-packages --user -r "$BACKEND/requirements.txt"
 fi
-deactivate
 
 if [[ ! -d "$FRONTEND/node_modules" ]]; then
   log "installing frontend dependencies…"

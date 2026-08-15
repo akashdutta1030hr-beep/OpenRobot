@@ -152,7 +152,7 @@ if [[ ${{#HF_COMMIT}} -ne 40 ]]; then
 fi
 
 mkdir -p "${{STATE_DIR}}"
-"${{ROOT}}/local-venv/bin/python3" - <<'PY'
+/usr/bin/python3 - <<'PY'
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -162,6 +162,8 @@ if ri.exists():
     assert "soup" not in txt and "selective" not in txt, "round_info still has soup metadata"
     print("round_info clean OK")
 path = Path("{ROOT}/openroboto-subnet/state") / "round_1.json"
+existing = json.loads(path.read_text()) if path.exists() else {{}}
+hotkey = "{hotkey}"
 state = {{
     "round": 1,
     "round_output": "{model_dir}",
@@ -170,17 +172,22 @@ state = {{
     "hf_repo_id": "{repo}",
     "hf_url": "https://huggingface.co/{repo}/commit/{commit}",
     "hf_commit": "{commit}",
-    "hotkey_ss58": "{hotkey}",
+    "hotkey_ss58": hotkey,
     "updated_at": datetime.now(timezone.utc).isoformat(),
 }}
-for k in ("burn_tx_hash", "burn_block"):
-    state.pop(k, None)
+same_hotkey = existing.get("hotkey_ss58") == hotkey
+if same_hotkey and existing.get("burn_tx_hash"):
+    state["burn_tx_hash"] = existing["burn_tx_hash"]
+    state["burn_block"] = existing.get("burn_block", 0)
+    print("preserved burn_tx_hash", state["burn_tx_hash"][:16] + "...")
+elif existing.get("burn_tx_hash"):
+    print("dropped old burn_tx_hash from hotkey", existing.get("hotkey_ss58"))
 path.write_text(json.dumps(state, indent=2))
 print("pre-seeded", path)
 print("  hf_url =", state["hf_url"])
 PY
 
-export FORCE_SUBMIT=0
+export FORCE_SUBMIT="${{FORCE_SUBMIT:-1}}"
 export SKIP_EVAL_GATE={"1" if skip_eval_gate else "0"}
 exec bash "${{ROOT}}/submit.sh"
 """

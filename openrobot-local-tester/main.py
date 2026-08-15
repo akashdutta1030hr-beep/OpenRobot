@@ -69,7 +69,7 @@ REAL_EVAL_WORKERS_PER_GPU = int(os.environ.get("REAL_EVAL_WORKERS_PER_GPU", "10"
 REAL_EVAL_SERVER_IMPL = os.environ.get("REAL_EVAL_SERVER_IMPL", "batched").strip() or "batched"
 REAL_EVAL_MAX_BATCH = int(os.environ.get("REAL_EVAL_MAX_BATCH", "1"))
 REAL_EVAL_SAVE_VIDEOS = int(os.environ.get("REAL_EVAL_SAVE_VIDEOS", "0"))
-PYTHON = "/root/OpenRobot/local-venv/bin/python3"
+PYTHON = "/usr/bin/python3"
 
 # Only one real MuJoCo eval at a time (GPU lock inside run_eval.py).
 _EVAL_GATE = asyncio.Lock()
@@ -260,6 +260,7 @@ def _save_db(data: dict) -> None:
 
 class RunPayload(BaseModel):
     model_id: str
+    init_seed: int | None = None
 
 
 class ComparePayload(BaseModel):
@@ -630,6 +631,7 @@ async def _execute_evaluation_subprocess(
     model_name: str,
     path: str,
     role: str = "challenger",
+    init_seed: int | None = None,
 ):
     logs = ["Initializing evaluation..."]
     _ACTIVE_EVALS[run_id] = {
@@ -707,6 +709,8 @@ async def _execute_evaluation_subprocess(
                 "--save-videos", str(REAL_EVAL_SAVE_VIDEOS),
                 "--results-json", results_path,
             ]
+            if init_seed is not None:
+                cmd.extend(["--init-seed", str(init_seed)])
             p_eval = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=subprocess.PIPE,
@@ -1059,6 +1063,7 @@ async def start_run(payload: RunPayload, background_tasks: BackgroundTasks):
         model_name=target["name"],
         path=target["path"],
         role=target.get("role") or "challenger",
+        init_seed=payload.init_seed,
     )
     return new_run
 

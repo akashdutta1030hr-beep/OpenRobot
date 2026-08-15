@@ -9,12 +9,17 @@ __pycache__/
 node_modules/
 dist/
 .vite/
+node-v*-linux-x64/
 
 # Local secrets / runtime
 .env
 .env.*
 submit.env
+submit_robot_upload.env
+submit_success_upload.env
 miner.yaml
+miner_robot.yaml
+miner_success.yaml
 validator.yaml
 **/state/
 **/logs/
