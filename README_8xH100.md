@@ -12,7 +12,7 @@ By leveraging **PyTorch FSDP (Fully Sharded Data Parallel)**, **BF16 mixed preci
 [Current King] 
       │
       ▼ (Stage 1: FSDP SFT)
-[Stable SFT Model]  <── Full-parameter sharded training on 273k frames (wandb logged)
+[Stable SFT Model]  <── Full-parameter sharded training on 273k frames
       │
       ▼ (Stage 2: GRPO Planning)
 [Plan Leverage Shards] <── Ranks tasks by leverage & headroom (focuses on weak <40% tasks)
@@ -40,29 +40,37 @@ By leveraging **PyTorch FSDP (Fully Sharded Data Parallel)**, **BF16 mixed preci
 
 ## 🚀 Step-by-Step Execution Guide
 
-### Step 1: Environment Setup & Login
+### Step 1: Environment Setup & Download King's Model
 
-Before running the training scripts, log in to Weights & Biases (`wandb`) to track the training curves and loss metrics:
+Before running the training pipeline on a new machine, you **must download the current king's model** so that the SFT process has a base checkpoint to fine-tune from.
 
-```bash
-# Activate your local python environment
-source /root/local-venv/bin/activate
-
-# Log in to Weights & Biases
-wandb login
-```
+1.  Activate your local python environment:
+    ```bash
+    source /root/local-venv/bin/activate
+    ```
+2.  Run the automated king downloader to fetch and cache the live king model:
+    ```bash
+    python3 download_king_8xh100.py
+    ```
+    This script automatically queries the subnet API, fetches the current live king's metadata (repo name, revision, score), and downloads the weights directly to `/root/OpenRobot/cache/pi05_king_current/`.
 
 ---
 
-### Step 2: Run the Complete Pipeline
+### Step 2: Run the Complete Pipeline via PM2
 
-To run the entire pipeline (SFT $\rightarrow$ Planning $\rightarrow$ Parallel Collection $\rightarrow$ Dataset Building $\rightarrow$ GRPO Alignment) back-to-back, simply execute the master orchestration script:
+To run the entire pipeline (SFT $\rightarrow$ Planning $\rightarrow$ Parallel Collection $\rightarrow$ Dataset Building $\rightarrow$ GRPO Alignment) back-to-back under **PM2** process management (ensuring automatic logging and crash resilience), execute the PM2 start script:
 
 ```bash
 chmod +x run_pipeline_8xh100.sh
 chmod +x collect_grpo_8xh100.sh
+chmod +x start_pm2_pipeline_8xh100.sh
 
-./run_pipeline_8xh100.sh
+./start_pm2_pipeline_8xh100.sh
+```
+
+To monitor the pipeline logs in real-time under PM2:
+```bash
+pm2 logs pipeline_8xh100
 ```
 
 ---
@@ -91,19 +99,19 @@ chmod +x collect_grpo_8xh100.sh
 
 ---
 
-## 📈 Weights & Biases (`wandb`) Dashboard
+## 📈 Console Metrics & Logging
 
-The pipeline logs high-fidelity metrics to your `wandb` dashboard in real-time:
+The pipeline logs high-fidelity metrics to the console/PM2 logs in real-time:
 
 ### SFT Metrics to Watch:
-*   `train/loss`: Should decrease smoothly from $\approx 1.2$ down to $< 0.08$.
-*   `train/learning_rate`: Linear warmup to $4 \times 10^{-5}$, followed by cosine decay.
-*   `train/step_time_sec`: Should remain stable at $\approx 0.15$ seconds per step.
+*   `Loss`: Should decrease smoothly from $\approx 1.2$ down to $< 0.08$.
+*   `Learning Rate`: Linear warmup to $4 \times 10^{-5}$, followed by cosine decay.
+*   `Step Time`: Should remain stable at $\approx 0.15$ seconds per step.
 
 ### GRPO Metrics to Watch:
-*   `grpo/flow_matching_loss`: Measures policy alignment on successful frontier trajectories.
-*   `grpo/kl_penalty`: Measures policy drift from the SFT base model. Keep this below $0.05$ to prevent forgetting.
-*   `grpo/total_loss`: The combined objective ($L_{\text{FM}} + \beta \cdot D_{\text{KL}}$).
+*   `Flow-Matching Loss`: Measures policy alignment on successful frontier trajectories.
+*   `KL Penalty`: Measures policy drift from the SFT base model. Keep this below $0.05$ to prevent forgetting.
+*   `Total Loss`: The combined objective ($L_{\text{FM}} + \beta \cdot D_{\text{KL}}$).
 
 ---
 
