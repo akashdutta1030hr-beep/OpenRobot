@@ -54,6 +54,7 @@ from fine_tune_real_v1 import (
     setup_data_config,
     task_index_to_suite,
     SuffixNoiseWrapperDataset,
+    ensure_libero_dataset_cached,
 )
 
 
@@ -64,16 +65,37 @@ def init_distributed():
     rank = int(os.environ["RANK"])
     world_size = int(os.environ["WORLD_SIZE"])
     torch.cuda.set_device(local_rank)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
     return rank, local_rank, world_size
+
+
+def wrap_pi0_fsdp(model, local_rank):
+    """FSDP wrap after unifying dtypes and pinning the module to this rank's GPU.
+
+    PI0 keeps layernorms/embeddings in fp32 while the rest is bf16. FSDP flatten
+    requires a single dtype per wrap unit.
+    """
+    torch.cuda.set_device(local_rank)
+    device = torch.device("cuda", local_rank)
+    model = model.to(device=device, dtype=torch.bfloat16)
+    auto_wrap = functools.partial(size_based_auto_wrap_policy, min_num_params=20_000_000)
+    return FSDP(
+        model,
+        auto_wrap_policy=auto_wrap,
+        device_id=torch.device("cuda", local_rank),
+        use_orig_params=True,
+        limit_all_gathers=True,
+    )
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Distributed FSDP SFT for pi0.5 LIBERO")
     p.add_argument("--steps", type=int, default=10000, help="Number of training steps")
     p.add_argument("--warmup-steps", type=int, default=1000, help="LR warmup steps")
-    p.add_argument("--lr", type=float, default=4e-5, help="Peak learning rate for global batch size 128")
-    p.add_argument("--batch-size", type=int, default=16, help="Local batch size per GPU (16 * 8 = 128 global)")
-    p.add_argument("--num-workers", type=int, default=4, help="Dataloader worker processes per GPU")
+    p.add_argument("--lr", type=float, default=1.6e-4, help="Peak learning rate for global batch size 512")
+    p.add_argument("--batch-size", type=int, default=64, help="Local batch size per GPU (64 * 8 = 512 global)")
+    p.add_argument("--num-workers", type=int, default=8, help="Dataloader worker processes per GPU")
     p.add_argument("--grad-clip-norm", type=float, default=1.0, help="Gradient clipping max norm")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--base-dir", type=str, default="/root/OpenRobot/cache/pi05_king_current",
@@ -204,6 +226,9 @@ def main():
         print(f"   Base checkpoint:  {args.base_dir}")
         print(f"   Save dir:         {args.save_dir}")
         print("=" * 80)
+        print("\n📦 Ensuring physical-intelligence/libero is fully cached...")
+        ensure_libero_dataset_cached()
+    dist.barrier()
 
     # 1. Load TrainConfig and DataConfig
     train_cfg = _config.get_config("pi05_libero")
@@ -243,21 +268,7 @@ def main():
     for param in model.parameters():
         param.requires_grad = True
 
-    # Wrap model with PyTorch FSDP
-    my_auto_wrap_policy = functools.partial(
-        size_based_auto_wrap_policy, min_num_params=20000000
-    )
-
-    model = FSDP(
-        model,
-        auto_wrap_policy=my_auto_wrap_policy,
-        device_id=local_rank,
-        mixed_precision=torch.distributed.fsdp.MixedPrecision(
-            param_dtype=torch.bfloat16,
-            reduce_dtype=torch.bfloat16,
-            buffer_dtype=torch.bfloat16,
-        )
-    )
+    model = wrap_pi0_fsdp(model, local_rank)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
 
@@ -284,7 +295,15 @@ def main():
 
         step_start = time.time()
         observation, actions = next(data_iter)
-        observation = jax.tree.map(lambda x: x.to(device) if hasattr(x, "to") else x, observation)
+        def _to_device(x):
+            if not hasattr(x, "to"):
+                return x
+            x = x.to(device, non_blocking=True)
+            if torch.is_tensor(x) and x.is_floating_point() and x.dtype == torch.float32:
+                return x.to(dtype=torch.bfloat16)
+            return x
+
+        observation = jax.tree.map(_to_device, observation)
         actions = actions.to(device=device, dtype=torch.float32)
 
         lr = lr_at(step)
@@ -292,8 +311,9 @@ def main():
             g["lr"] = lr
 
         optimizer.zero_grad(set_to_none=True)
-        losses = model(observation, actions)
-        loss = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            losses = model(observation, actions)
+            loss = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
         loss.backward()
         
         # Clip gradients on FSDP sharded parameters

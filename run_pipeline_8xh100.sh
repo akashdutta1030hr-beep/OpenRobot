@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-"""
-run_pipeline_8xh100.sh — Master Orchestration Script for 8x H100 (80GB) Pipeline.
-
-Executes SFT, Parallel GRPO Collection, GRPO Alignment, and Evaluation back-to-back.
-"""
+# run_pipeline_8xh100.sh — Master Orchestration Script for 8x H100 (80GB) Pipeline.
+#
+# Executes SFT, Parallel GRPO Collection, GRPO Alignment, and Evaluation back-to-back.
 
 set -Eeuo pipefail
 
@@ -37,16 +35,33 @@ if [[ ! -x "$SERVER_PY" ]]; then
   exit 1
 fi
 
+TORCHRUN="$OPENPI_DIR/.venv/bin/torchrun"
+if [[ ! -x "$TORCHRUN" ]]; then
+  log "ERROR: torchrun not found at $TORCHRUN"
+  exit 1
+fi
+export PATH="$OPENPI_DIR/.venv/bin:$PATH"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+
+log "📦 Ensuring LeRobot LIBERO dataset is fully cached (avoids 8-rank download races)..."
+"$SERVER_PY" - <<'PY'
+import sys
+sys.path.insert(0, "/root/OpenRobot")
+from fine_tune_real_v1 import ensure_libero_dataset_cached
+ensure_libero_dataset_cached()
+PY
+
 # ── STAGE 1: Full-Parameter SFT (Cosine Decay, Warmup) ───────────────────────
 log "🚀 [STAGE 1/5] Starting Full-Parameter SFT on 8x H100..."
 SFT_SAVE_DIR="$ROOT/tmp/pi05-sft-king-8xh100"
 
-# Run SFT sharded across all 8 GPUs using torchrun
-torchrun --nproc_per_node=8 "$ROOT/train_sft_8xh100.py" \
+# Run SFT sharded across all 8 GPUs using the openpi venv torchrun
+"$TORCHRUN" --nproc_per_node=8 "$ROOT/train_sft_8xh100.py" \
   --steps 10000 \
   --warmup-steps 1000 \
-  --lr 4e-5 \
-  --batch-size 16 \
+  --lr 1.6e-4 \
+  --batch-size 64 \
+  --num-workers 8 \
   --base-dir "$ROOT/cache/pi05_king_current" \
   --save-dir "$SFT_SAVE_DIR" \
   --checkpoint-dir "$ROOT/tmp/robot_train_sft_8xh100" \
@@ -133,11 +148,12 @@ log "✅ [STAGE 4/5] LeRobot dataset built successfully."
 log "🚀 [STAGE 5/5] Starting KL-Regularized GRPO Alignment..."
 GRPO_SAVE_DIR="$ROOT/tmp/pi05-grpo-king-8xh100"
 
-torchrun --nproc_per_node=8 "$ROOT/train_grpo_8xh100.py" \
+"$TORCHRUN" --nproc_per_node=8 "$ROOT/train_grpo_8xh100.py" \
   --steps 1000 \
   --warmup-steps 100 \
-  --lr 2e-5 \
-  --batch-size 16 \
+  --lr 3e-5 \
+  --batch-size 24 \
+  --num-workers 8 \
   --base-dir "$SFT_SAVE_DIR" \
   --ref-dir "$SFT_SAVE_DIR" \
   --save-dir "$GRPO_SAVE_DIR" \

@@ -46,6 +46,7 @@ import signal
 import argparse
 import random
 from datetime import datetime, timezone
+from pathlib import Path
 
 OPENPI_ROOT = "/root/OpenRobot/openroboto-evaluation/third_party/openpi"
 sys.path.insert(0, os.path.join(OPENPI_ROOT, "src"))
@@ -78,6 +79,126 @@ def handle_graceful_exit(signum, frame):
 
 signal.signal(signal.SIGINT, handle_graceful_exit)
 signal.signal(signal.SIGTERM, handle_graceful_exit)
+
+LIBERO_REPO_ID = "physical-intelligence/libero"
+LIBERO_CACHE_ROOT = Path(
+    os.environ.get("HF_LEROBOT_HOME", Path.home() / ".cache/huggingface/lerobot")
+) / LIBERO_REPO_ID
+LIBERO_EXPECTED_EPISODES = 1693
+
+
+def _libero_parquet_count(root: Path) -> int:
+    data_dir = root / "data"
+    return len(list(data_dir.glob("**/*.parquet"))) if data_dir.exists() else 0
+
+
+def _libero_missing_parquets(root: Path, expected_episodes: int) -> list[str]:
+    missing = []
+    for ep_index in range(expected_episodes):
+        chunk = ep_index // 1000
+        rel = f"data/chunk-{chunk:03d}/episode_{ep_index:06d}.parquet"
+        path = root / rel
+        if not path.is_file() or path.stat().st_size == 0:
+            missing.append(rel)
+    return missing
+
+
+def ensure_libero_dataset_cached(expected_episodes: int = LIBERO_EXPECTED_EPISODES) -> Path:
+    """Download physical-intelligence/libero into the LeRobot cache if incomplete.
+
+    Eight-rank torchrun loads race on a partial cache and raise FileNotFoundError
+    for meta/info.json. Call this once (rank 0, then dist.barrier) before dataset init.
+    """
+    import time as _time
+    from huggingface_hub import hf_hub_download, snapshot_download
+    from huggingface_hub.errors import HfHubHTTPError
+
+    root = LIBERO_CACHE_ROOT
+    info_path = root / "meta" / "info.json"
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    root.mkdir(parents=True, exist_ok=True)
+
+    def _status() -> tuple[int, list[str]]:
+        return _libero_parquet_count(root), _libero_missing_parquets(root, expected_episodes)
+
+    parquet_count, missing = _status()
+    if info_path.is_file() and not missing:
+        print(f"   -> LIBERO dataset already cached ({parquet_count} parquet files) at {root}")
+        return root
+
+    print(
+        f"   -> Caching LIBERO dataset ({parquet_count}/{expected_episodes} parquet files so far) -> {root}",
+        flush=True,
+    )
+
+    # Meta first (tiny). snapshot_download may no-op on 429 if local_dir already exists.
+    for attempt in range(1, 6):
+        if info_path.is_file():
+            break
+        try:
+            snapshot_download(
+                repo_id=LIBERO_REPO_ID,
+                repo_type="dataset",
+                revision="v2.0",
+                local_dir=str(root),
+                allow_patterns=["meta/**", "README.md"],
+                max_workers=1,
+                token=token,
+            )
+        except HfHubHTTPError as e:
+            wait_s = min(120, 20 * attempt)
+            print(f"   -> Meta download HTTP {getattr(getattr(e, 'response', None), 'status_code', '?')}; wait {wait_s}s", flush=True)
+            _time.sleep(wait_s)
+
+    last_error = None
+    while True:
+        parquet_count, missing = _status()
+        if not missing:
+            break
+        print(f"   -> {len(missing)} parquet files still missing; downloading...", flush=True)
+        progressed = 0
+        for rel in missing:
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            for attempt in range(1, 8):
+                try:
+                    hf_hub_download(
+                        repo_id=LIBERO_REPO_ID,
+                        filename=rel,
+                        repo_type="dataset",
+                        revision="v2.0",
+                        local_dir=str(root),
+                        token=token,
+                    )
+                    progressed += 1
+                    if progressed % 25 == 0:
+                        done = expected_episodes - len(_libero_missing_parquets(root, expected_episodes))
+                        print(f"   -> {done}/{expected_episodes} parquet files cached", flush=True)
+                    last_error = None
+                    break
+                except HfHubHTTPError as e:
+                    last_error = e
+                    status = getattr(getattr(e, "response", None), "status_code", None)
+                    wait_s = min(180, 20 * attempt)
+                    print(
+                        f"   -> {rel} failed (HTTP {status}) attempt {attempt}/7; waiting {wait_s}s",
+                        flush=True,
+                    )
+                    _time.sleep(wait_s)
+            else:
+                raise FileNotFoundError(
+                    f"Failed to download {rel} after retries"
+                ) from last_error
+        if progressed == 0:
+            raise FileNotFoundError(
+                f"LIBERO cache incomplete: {parquet_count}/{expected_episodes} parquet files in {root}"
+            ) from last_error
+
+    parquet_count = _libero_parquet_count(root)
+    print(f"   -> LIBERO dataset ready ({parquet_count} parquet files)", flush=True)
+    return root
+
 
 # Prevent concurrent trainers from stacking on the same GPU.
 LOCK_PATH = "/root/OpenRobot/tmp/fine_tune_real_v1.lock"
@@ -246,7 +367,10 @@ def augment_prompt_with_suffix_junk(clean_prompt: str) -> str:
     return clean_prompt + suffix
 
 
-class SuffixNoiseWrapperDataset(torch.utils.data.Dataset):
+_DatasetBase = torch.utils.data.Dataset if HAS_DEPS else object
+
+
+class SuffixNoiseWrapperDataset(_DatasetBase):
     """Dataset wrapper to intercept and inject suffix noise on prompts before TokenizePrompt is executed."""
     def __init__(self, inner_dataset):
         self.inner_dataset = inner_dataset

@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-"""
-start_pm2_pipeline_8xh100.sh — PM2 Process Manager Script for 8x H100 Pipeline.
-
-Sets up the required paths and environment variables, then registers and launches
-the master orchestration pipeline under PM2 to ensure robust execution and logging.
-"""
+# start_pm2_pipeline_8xh100.sh — PM2 Process Manager Script for 8x H100 Pipeline.
+#
+# Sets up the required paths and environment variables, then registers and launches
+# the master orchestration pipeline under PM2 to ensure robust execution and logging.
 
 set -Eeuo pipefail
 
 ROOT="/root/OpenRobot"
-PM2_BIN="/root/OpenRobot/node-v22.14.0-linux-x64/bin/pm2"
-
-# 1. Export PM2 and Node into PATH
-export PATH="/root/OpenRobot/node-v22.14.0-linux-x64/bin:$PATH"
+export PATH="/usr/local/bin:${PATH}"
+PM2_BIN="$(command -v pm2 || true)"
+if [[ -z "$PM2_BIN" ]]; then
+  echo "Error: pm2 is not installed or not in PATH." >&2
+  exit 1
+fi
 
 # 2. Extract Hugging Face token from existing miner config if available
 if [[ -z "${HF_TOKEN:-}" && -f "$ROOT/miner_robot.yaml" ]]; then

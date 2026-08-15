@@ -56,6 +56,7 @@ from fine_tune_real_v1 import (
     setup_data_config,
     task_index_to_suite,
     SuffixNoiseWrapperDataset,
+    ensure_libero_dataset_cached,
 )
 
 from fine_tune_lora_v1 import (
@@ -70,16 +71,37 @@ def init_distributed():
     rank = int(os.environ["RANK"])
     world_size = int(os.environ["WORLD_SIZE"])
     torch.cuda.set_device(local_rank)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
     return rank, local_rank, world_size
+
+
+def wrap_pi0_fsdp(model, local_rank):
+    """FSDP wrap after unifying dtypes and pinning the module to this rank's GPU.
+
+    PI0 keeps layernorms/embeddings in fp32 while the rest is bf16. FSDP flatten
+    requires a single dtype per wrap unit.
+    """
+    torch.cuda.set_device(local_rank)
+    device = torch.device("cuda", local_rank)
+    model = model.to(device=device, dtype=torch.bfloat16)
+    auto_wrap = functools.partial(size_based_auto_wrap_policy, min_num_params=20_000_000)
+    return FSDP(
+        model,
+        auto_wrap_policy=auto_wrap,
+        device_id=torch.device("cuda", local_rank),
+        use_orig_params=True,
+        limit_all_gathers=True,
+    )
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Distributed FSDP GRPO for pi0.5 LIBERO")
     p.add_argument("--steps", type=int, default=1000, help="Number of alignment steps")
     p.add_argument("--warmup-steps", type=int, default=100, help="LR warmup steps")
-    p.add_argument("--lr", type=float, default=2e-5, help="Peak learning rate for GRPO")
-    p.add_argument("--batch-size", type=int, default=16, help="Local batch size per GPU (16 * 8 = 128 global)")
-    p.add_argument("--num-workers", type=int, default=4, help="Dataloader worker processes per GPU")
+    p.add_argument("--lr", type=float, default=3e-5, help="Peak learning rate for GRPO")
+    p.add_argument("--batch-size", type=int, default=24, help="Local batch size per GPU (24 * 8 = 192 global; two models)")
+    p.add_argument("--num-workers", type=int, default=8, help="Dataloader worker processes per GPU")
     p.add_argument("--grad-clip-norm", type=float, default=1.0, help="Gradient clipping max norm")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--base-dir", type=str, default="/root/OpenRobot/tmp/pi05-sft-king-8xh100",
@@ -163,14 +185,14 @@ def forward_with_vt(self, observation, actions, noise=None, time=None):
     )
 
     suffix_out = suffix_out[:, -self.config.action_horizon :]
-    suffix_out = suffix_out.to(dtype=torch.float32)
+    suffix_out = suffix_out.to(dtype=self.action_out_proj.weight.dtype)
 
     def action_out_proj_func(suffix_out):
         return self.action_out_proj(suffix_out)
 
     v_t = self._apply_checkpoint(action_out_proj_func, suffix_out)
 
-    loss = F.mse_loss(u_t, v_t, reduction="none")
+    loss = F.mse_loss(u_t.float(), v_t.float(), reduction="none")
     return loss, v_t
 
 
@@ -239,6 +261,9 @@ def main():
         print(f"   Reference model:  {args.ref_dir}")
         print(f"   Save dir:         {args.save_dir}")
         print("=" * 80)
+        print("\n📦 Ensuring physical-intelligence/libero is fully cached...")
+        ensure_libero_dataset_cached()
+    dist.barrier()
 
     # 1. Load TrainConfig and DataConfig
     train_cfg = _config.get_config("pi05_libero")
@@ -314,32 +339,8 @@ def main():
     model.forward_with_vt = types.MethodType(forward_with_vt, model)
     ref_model.forward_with_vt = types.MethodType(forward_with_vt, ref_model)
 
-    # Wrap both models with FSDP
-    my_auto_wrap_policy = functools.partial(
-        size_based_auto_wrap_policy, min_num_params=20000000
-    )
-
-    model = FSDP(
-        model,
-        auto_wrap_policy=my_auto_wrap_policy,
-        device_id=local_rank,
-        mixed_precision=torch.distributed.fsdp.MixedPrecision(
-            param_dtype=torch.bfloat16,
-            reduce_dtype=torch.bfloat16,
-            buffer_dtype=torch.bfloat16,
-        )
-    )
-
-    ref_model = FSDP(
-        ref_model,
-        auto_wrap_policy=my_auto_wrap_policy,
-        device_id=local_rank,
-        mixed_precision=torch.distributed.fsdp.MixedPrecision(
-            param_dtype=torch.bfloat16,
-            reduce_dtype=torch.bfloat16,
-            buffer_dtype=torch.bfloat16,
-        )
-    )
+    model = wrap_pi0_fsdp(model, local_rank)
+    ref_model = wrap_pi0_fsdp(ref_model, local_rank)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
 
@@ -364,7 +365,15 @@ def main():
 
         step_start = time.time()
         observation, actions = next(data_iter)
-        observation = jax.tree.map(lambda x: x.to(device) if hasattr(x, "to") else x, observation)
+        def _to_device(x):
+            if not hasattr(x, "to"):
+                return x
+            x = x.to(device, non_blocking=True)
+            if torch.is_tensor(x) and x.is_floating_point() and x.dtype == torch.float32:
+                return x.to(dtype=torch.bfloat16)
+            return x
+
+        observation = jax.tree.map(_to_device, observation)
         actions = actions.to(device=device, dtype=torch.float32)
 
         lr = lr_at(step)
@@ -374,18 +383,19 @@ def main():
         optimizer.zero_grad(set_to_none=True)
 
         # 1. Forward pass on Active Model (returns loss and predicted vector field v_t)
-        losses, v_t = model.forward_with_vt(observation, actions)
-        loss_fm = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            losses, v_t = model.forward_with_vt(observation, actions)
+            loss_fm = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
 
-        # 2. Forward pass on Frozen Reference Model (no gradients)
-        with torch.no_grad():
-            _, v_t_ref = ref_model.forward_with_vt(observation, actions)
+            # 2. Forward pass on Frozen Reference Model (no gradients)
+            with torch.no_grad():
+                _, v_t_ref = ref_model.forward_with_vt(observation, actions)
 
-        # 3. Compute Action-Space KL Penalty (MSE between active and reference predicted vector fields)
-        kl_penalty = F.mse_loss(v_t, v_t_ref)
+            # 3. Compute Action-Space KL Penalty (MSE between active and reference predicted vector fields)
+            kl_penalty = F.mse_loss(v_t, v_t_ref)
 
-        # 4. Combine Flow-Matching Loss and KL Penalty
-        total_loss = loss_fm + args.kl_coeff * kl_penalty
+            # 4. Combine Flow-Matching Loss and KL Penalty
+            total_loss = loss_fm + args.kl_coeff * kl_penalty
 
         total_loss.backward()
         model.clip_grad_norm_(args.grad_clip_norm)
@@ -464,4 +474,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-"""

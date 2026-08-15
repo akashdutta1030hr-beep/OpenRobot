@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-"""
-collect_grpo_8xh100.sh — Parallelized GRPO Rollout Collection on 8x H100 (80GB).
-
-Spawns 8 parallel policy servers on ports 9000-9007 (GPUs 0-7) and round-robins
-the planned shards from grpo_plan_shards.py across all 8 GPUs in parallel.
-"""
+# collect_grpo_8xh100.sh — Parallelized GRPO Rollout Collection on 8x H100 (80GB).
+#
+# Spawns 8 parallel policy servers on ports 9000-9007 (GPUs 0-7) and round-robins
+# the planned shards from grpo_plan_shards.py across all 8 GPUs in parallel.
 
 set -Eeuo pipefail
 
