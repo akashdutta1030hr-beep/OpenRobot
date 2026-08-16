@@ -45,7 +45,7 @@ try:
         utc_now_iso,
         clip_pi0_grad_norm,
     )
-    from train_optim import make_adamw, maybe_compile
+    from train_optim import make_adamw, maybe_compile, training_autocast
 
     HAS_DEPS = True
 except ImportError as _e:
@@ -106,6 +106,8 @@ def parse_args():
     p.add_argument("--cpu-offload", action="store_true", help="FSDP CPU offload (required on 24GB cards)")
     p.add_argument("--no-grad-checkpointing", action="store_true", help="Disable gradient checkpointing")
     p.add_argument("--compile", action="store_true", help="torch.compile the FSDP module after wrap")
+    p.add_argument("--ddp", action="store_true", help="DDP replica instead of FSDP (Hopper 80GB+)")
+    p.add_argument("--fp8", action="store_true", help="FP8 Linear matmuls via Transformer Engine (Hopper)")
     return p.parse_args()
 
 
@@ -207,16 +209,18 @@ def main():
 
     if rank == 0:
         print("=" * 80)
-        print("🥣  [FSDP GRPO ALIGNMENT] — Action-Space KL Regularized")
+        print("🥣  [GRPO ALIGNMENT] — Action-Space KL Regularized")
         print("=" * 80)
         print(f"   World Size:       {world_size} GPUs")
+        print(f"   Parallelism:      {'DDP' if args.ddp else 'FSDP'}")
+        print(f"   FP8:              {args.fp8}")
         print(f"   Steps:            {args.steps}")
         print(f"   Batch size/GPU:   {args.batch_size} (Global: {args.batch_size * world_size})")
         print(f"   LR:               {args.lr} (warmup {args.warmup_steps})")
         print(f"   KL Coefficient:   {args.kl_coeff}")
         print(f"   Grad checkpoint:  {not args.no_grad_checkpointing}")
-        print(f"   CPU offload:      {args.cpu_offload}")
-        print(f"   torch.compile:    {args.compile}")
+        print(f"   CPU offload:      {args.cpu_offload and not args.ddp}")
+        print(f"   torch.compile:    {args.compile and not args.fp8}")
         print(f"   Extra repo:       {extra_repo_id or '(none — LIBERO anchor only)'}")
         print(f"   Active model:     {args.base_dir}")
         print(f"   Reference model:  {args.ref_dir}")
@@ -263,14 +267,16 @@ def main():
     )
 
     if rank == 0:
-        print("\n🔥 Loading active + frozen reference models, then wrapping FSDP...")
+        print(f"\n🔥 Loading active + frozen reference models, then wrapping {'DDP' if args.ddp else 'FSDP'}...")
     model = load_and_wrap_pi0(
         lambda: PI0PytorchVT(model_cfg),
         os.path.join(args.base_dir, "model.safetensors"),
         local_rank,
         trainable=True,
         grad_checkpoint=not args.no_grad_checkpointing,
-        cpu_offload=args.cpu_offload,
+        cpu_offload=args.cpu_offload and not args.ddp,
+        ddp=args.ddp,
+        fp8=args.fp8,
     )
     ref_model = load_and_wrap_pi0(
         lambda: PI0PytorchVT(model_cfg),
@@ -278,17 +284,19 @@ def main():
         local_rank,
         trainable=False,
         grad_checkpoint=False,
-        cpu_offload=args.cpu_offload,
+        cpu_offload=args.cpu_offload and not args.ddp,
+        ddp=args.ddp,
+        fp8=args.fp8,
     )
 
     optimizer = make_adamw(
-        model.parameters(), lr=args.lr, weight_decay=1e-4, cpu_offload=args.cpu_offload
+        model.parameters(), lr=args.lr, weight_decay=1e-4, cpu_offload=args.cpu_offload and not args.ddp
     )
-    model = maybe_compile(model, enabled=args.compile, rank=rank)
+    model = maybe_compile(model, enabled=args.compile, rank=rank, fp8=args.fp8)
     if rank == 0:
         first_param = next(model.parameters())
         print(
-            f"   -> FSDP param device={first_param.device} dtype={first_param.dtype} "
+            f"   -> param device={first_param.device} dtype={first_param.dtype} "
             f"allocated={torch.cuda.memory_allocated(device) / 1e9:.2f}GB"
         )
 
@@ -326,7 +334,7 @@ def main():
                 g["lr"] = lr
 
             optimizer.zero_grad(set_to_none=True)
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            with training_autocast(fp8=args.fp8):
                 losses, v_t = model(observation, actions, noise=noise, time=time_t)
                 loss_fm = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
                 with torch.no_grad():
@@ -375,7 +383,9 @@ def main():
                             "total_loss": last_total,
                             "training_steps": step,
                         },
-                        "fsdp_grpo": True,
+                        "ddp_grpo": args.ddp,
+                        "fp8": args.fp8,
+                        "fsdp_grpo": not args.ddp,
                     },
                     rank=rank,
                 )
@@ -397,7 +407,9 @@ def main():
                     "total_loss": last_total,
                     "training_steps": args.steps,
                 },
-                "fsdp_grpo": True,
+                "ddp_grpo": args.ddp,
+                "fp8": args.fp8,
+                "fsdp_grpo": not args.ddp,
             },
             rank=rank,
         )

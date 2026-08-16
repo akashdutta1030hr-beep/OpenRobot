@@ -23,11 +23,12 @@ The model is a 4.1B VLA (PaliGemma + Gemma action expert), not a decoder-only LL
 
 ### Parallelism and memory
 
-| Tech | 2x3090 (`consumer`) | 8xH100 (`h100`) |
+| Tech | 2x3090 (`consumer`) | Hopper H100/H200 (`h100`) |
 |---|---|---|
-| FSDP | FSDP2 per `Linear` / `Embedding` / `Conv2d` | FSDP1, whole PI0 as one unit |
+| Parallelism | FSDP2 per `Linear` / `Embedding` / `Conv2d` | **DDP** full replica (`--ddp`). FSDP1 fallback if `--ddp` is omitted |
 | CPU offload | `CPUOffloadPolicy` (Adam on CPU) | off |
-| Activation checkpointing | **off** (FSDP2 DTensor + recompute mixes Tensor/DTensor) | **on** (PI0 native, safe inside one FSDP1 unit) |
+| Activation checkpointing | **off** (FSDP2 DTensor + recompute mixes Tensor/DTensor) | **on** (PI0 native, safe with DDP) |
+| FP8 Linear GEMMs | off (no FP8 Tensor Cores) | **on** (`--fp8`, Transformer Engine) |
 | JAX off GPU | `JAX_PLATFORMS=cpu` | same |
 | NCCL | `NCCL_IB_DISABLE=1` | IB left on |
 
@@ -55,26 +56,15 @@ The model is a 4.1B VLA (PaliGemma + Gemma action expert), not a decoder-only LL
 - GRPO: same stack + compile, ~17.2 GB, ~15 s/step after warmup
 - FA2 does **not** run on masked dual-stream attention (explicit PyTorch abort)
 
-## Pending
+## Hopper (H100/H200)
 
 ### FP8
 
-Not applied. RTX 3090 (Ampere) has no FP8 Tensor Cores. H100/H200 (Hopper) does, via Transformer Engine.
-
-Blockers for this model: AdaRMS and fp32 norms, dual expert widths, custom dual-stream attention, flow-matching loss that should stay in higher precision. First target is Linear matmuls only, not the loss or AdaRMS, and only on Hopper.
+Applied via `--fp8`. Linear GEMMs only. Prefers Transformer Engine `te.Linear`; if the CUDA extension is not built, uses Hopper `torch._scaled_mm` (E4M3 forward, bf16 backward) while keeping the same `weight`/`bias` checkpoint keys. AdaRMS / selected norms stay fp32. Dual-stream attention stays SDPA. Flow-matching MSE stays in fp32. Not used on 3090 (no FP8 Tensor Cores).
 
 ### DDP
 
-Not applied on 3090. DDP replicates the full 4.1B replica on **each** GPU:
-
-- bf16 weights ~8.3 GB
-- bf16 grads ~8.3 GB
-- AdamW fp32 states ~33 GB
-- total ~50 GB vs 24 GB
-
-FSDP shards that footprint; that is why 2x3090 can train.
-
-DDP (or FSDP `SHARD_GRAD_OP` / ZeRO-2) is a **pending H100 item**: 80 GB can hold a replica, and DDP is often faster than full FSDP on a 4B model because it skips weight all-gathers. Try on 8xH100 with fused AdamW + activation checkpointing; keep FSDP as fallback if activations at bs=64 do not fit.
+Applied via `--ddp`. Full 4.1B replica + fused AdamW + activation checkpointing. Skips FSDP weight all-gathers. Frozen GRPO reference is on-GPU but not DDP-wrapped. FSDP remains the 24GB path.
 
 ## How to toggle
 
@@ -82,8 +72,9 @@ DDP (or FSDP `SHARD_GRAD_OP` / ZeRO-2) is a **pending H100 item**: 80 GB can hol
 # 2x3090 smoke (SDPA, FSDP2, CPU offload, compile, bs=2)
 PIPELINE_SMOKE=1 ./start_pm2_pipeline_8xh100.sh
 
-# 8xH100 full recipe (FSDP1, checkpointing, large batch)
+# H100/H200 full recipe (DDP + FP8 + checkpointing, large batch)
 PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 ./start_pm2_pipeline_8xh100.sh
 ```
 
 `--compile` is on the consumer profile. `--cpu-offload --no-grad-checkpointing` is required on 24 GB cards.
+`--ddp --fp8` is the Hopper default.

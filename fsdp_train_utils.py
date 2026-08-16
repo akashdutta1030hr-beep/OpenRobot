@@ -22,6 +22,7 @@ from torch.distributed.fsdp import OffloadPolicy
 from torch.distributed.fsdp import ShardingStrategy
 from torch.distributed.fsdp import StateDictType
 from torch.distributed.fsdp import fully_shard
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 _DEVICE_MESH = None
 _LEAF_TYPES = (torch.nn.Linear, torch.nn.Embedding, torch.nn.Conv2d)
@@ -43,9 +44,10 @@ def init_distributed():
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     try:
-        from train_optim import configure_cuda_kernels
+        from train_optim import apply_sdpa_patches, configure_cuda_kernels
 
         configure_cuda_kernels()
+        apply_sdpa_patches()
     except Exception:
         torch.backends.cudnn.benchmark = True
         torch.set_float32_matmul_precision("high")
@@ -59,6 +61,13 @@ def _cuda_mesh():
     if _DEVICE_MESH is None:
         _DEVICE_MESH = init_device_mesh("cuda", (dist.get_world_size(),))
     return _DEVICE_MESH
+
+
+def unwrap_pi0(model):
+    """Strip DDP / FSDP wrappers for logging and checkpoint export."""
+    if isinstance(model, DDP):
+        return model.module
+    return model
 
 
 def wrap_pi0_fsdp(model, local_rank, *, cpu_offload: bool = False):
@@ -76,6 +85,36 @@ def wrap_pi0_fsdp(model, local_rank, *, cpu_offload: bool = False):
     if cpu_offload:
         return _wrap_pi0_fsdp2_leaves(model, local_rank, cpu_offload=True)
     return _wrap_pi0_fsdp1_unit(model, local_rank)
+
+
+def wrap_pi0_ddp(model, local_rank, *, fp8: bool = False, use_ddp: bool = True):
+    """Replicate PI0 on Hopper. H100/H200 can hold a full 4.1B replica + Adam.
+
+    FP8 (Transformer Engine Linear) is applied after the GPU move and before
+    DDP so delayed-scaling amax buffers live on CUDA. Frozen reference models
+    set use_ddp=False (no grads to allreduce).
+    """
+    torch.cuda.set_device(local_rank)
+    device = torch.device("cuda", local_rank)
+    # Keep OpenPI's AdaRMS / selected norms in fp32; only move device.
+    model = model.to(device)
+    if fp8:
+        from train_optim import enable_fp8
+
+        rank = dist.get_rank() if dist.is_initialized() else 0
+        enable_fp8(model, rank=rank)
+    if use_ddp:
+        model = DDP(
+            model,
+            device_ids=[local_rank],
+            output_device=local_rank,
+            broadcast_buffers=not fp8,
+            gradient_as_bucket_view=True,
+            find_unused_parameters=True,
+            static_graph=False,
+        )
+    torch.cuda.empty_cache()
+    return model
 
 
 def _wrap_pi0_fsdp1_unit(model, local_rank):
@@ -143,8 +182,13 @@ def load_and_wrap_pi0(
     trainable: bool,
     grad_checkpoint: bool,
     cpu_offload: bool,
+    ddp: bool = False,
+    fp8: bool = False,
 ):
-    """Instantiate on CPU, load weights, then FSDP-shard onto this rank."""
+    """Instantiate on CPU, load weights, then shard (FSDP) or replicate (DDP)."""
+    from train_optim import apply_sdpa_patches, set_sdpa_attention
+
+    apply_sdpa_patches()
     model = factory()
     missing, unexpected = st.load_model(model, weights_path, strict=False)
     if missing or unexpected:
@@ -157,16 +201,23 @@ def load_and_wrap_pi0(
         param.requires_grad = trainable
     if not trainable:
         model.eval()
+    set_sdpa_attention(model)
     if grad_checkpoint and hasattr(model, "gradient_checkpointing_enable"):
-        # Enable BEFORE wrap. Safe for FSDP1 single-unit; consumer profile
-        # passes --no-grad-checkpointing because FSDP2 + checkpoint recomputes
-        # mix plain Tensors with DTensor weights.
+        # Enable BEFORE wrap. Safe for FSDP1 single-unit and for DDP.
+        # Consumer profile passes --no-grad-checkpointing because FSDP2 +
+        # checkpoint recomputes mix plain Tensors with DTensor weights.
         model.gradient_checkpointing_enable()
+    if ddp:
+        return wrap_pi0_ddp(model, local_rank, fp8=fp8, use_ddp=trainable)
+    if fp8:
+        print("   -> FP8 requested without --ddp; Hopper FP8 path is DDP-only, ignoring FP8")
     return wrap_pi0_fsdp(model, local_rank, cpu_offload=cpu_offload)
 
 
 def clip_pi0_grad_norm(model, max_norm: float):
-    """Clip grads for FSDP1 root or mixed FSDP2 DTensor / plain params."""
+    """Clip grads for DDP, FSDP1 root, or mixed FSDP2 DTensor / plain params."""
+    if isinstance(model, DDP):
+        return torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)
     if isinstance(model, FSDP):
         return model.clip_grad_norm_(max_norm)
 
@@ -266,13 +317,21 @@ def _safetensors_keys(path: str) -> set[str] | None:
 
 def save_fsdp_checkpoint(model, base_dir, output_dir, round_info, rank):
     """Gather full model state dict on rank 0 and write an openpi checkpoint package."""
-    if isinstance(model, FSDP):
+    wrapped_ddp = isinstance(model, DDP)
+    raw = unwrap_pi0(model)
+    if isinstance(raw, FSDP):
         save_policy = FullStateDictConfig(offload_to_cpu=True, rank0_only=True)
-        with FSDP.state_dict_type(model, StateDictType.FULL_STATE_DICT, save_policy):
-            full_state_dict = model.state_dict()
+        with FSDP.state_dict_type(raw, StateDictType.FULL_STATE_DICT, save_policy):
+            full_state_dict = raw.state_dict()
+    elif wrapped_ddp:
+        # DDP replica: every rank already has the full weights (world_size=1 included).
+        full_state_dict = raw.state_dict()
     else:
-        options = StateDictOptions(full_state_dict=True, cpu_offload=True)
-        full_state_dict = get_model_state_dict(model, options=options)
+        try:
+            options = StateDictOptions(full_state_dict=True, cpu_offload=True)
+            full_state_dict = get_model_state_dict(raw, options=options)
+        except Exception:
+            full_state_dict = raw.state_dict()
 
     if rank == 0:
         print(f"\n💾 Saving gathered FSDP checkpoint package to: {output_dir} ...")

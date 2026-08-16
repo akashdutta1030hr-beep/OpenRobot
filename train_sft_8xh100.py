@@ -45,7 +45,7 @@ try:
         utc_now_iso,
         clip_pi0_grad_norm,
     )
-    from train_optim import make_adamw, maybe_compile
+    from train_optim import make_adamw, maybe_compile, training_autocast
 
     HAS_DEPS = True
 except ImportError as _e:
@@ -88,6 +88,8 @@ def parse_args():
     p.add_argument("--cpu-offload", action="store_true", help="FSDP CPU offload (required on 24GB cards)")
     p.add_argument("--no-grad-checkpointing", action="store_true", help="Disable gradient checkpointing")
     p.add_argument("--compile", action="store_true", help="torch.compile the FSDP module after wrap")
+    p.add_argument("--ddp", action="store_true", help="DDP replica instead of FSDP (Hopper 80GB+)")
+    p.add_argument("--fp8", action="store_true", help="FP8 Linear matmuls via Transformer Engine (Hopper)")
     return p.parse_args()
 
 
@@ -143,15 +145,17 @@ def main():
 
     if rank == 0:
         print("=" * 80)
-        print("🤖  [FSDP SFT PIPELINE] — Full Parameter SFT")
+        print("🤖  [SFT PIPELINE] — Full Parameter SFT")
         print("=" * 80)
         print(f"   World Size:       {world_size} GPUs")
+        print(f"   Parallelism:      {'DDP' if args.ddp else 'FSDP'}")
+        print(f"   FP8:              {args.fp8}")
         print(f"   Steps:            {args.steps}")
         print(f"   Batch size/GPU:   {args.batch_size} (Global: {args.batch_size * world_size})")
         print(f"   LR:               {args.lr} (warmup {args.warmup_steps})")
         print(f"   Grad checkpoint:  {not args.no_grad_checkpointing}")
-        print(f"   CPU offload:      {args.cpu_offload}")
-        print(f"   torch.compile:    {args.compile}")
+        print(f"   CPU offload:      {args.cpu_offload and not args.ddp}")
+        print(f"   torch.compile:    {args.compile and not args.fp8}")
         print(f"   Base checkpoint:  {args.base_dir}")
         print(f"   Save dir:         {args.save_dir}")
         print("=" * 80)
@@ -183,23 +187,25 @@ def main():
     )
 
     if rank == 0:
-        print(f"\n🔥 Loading {weights_path} on CPU, then wrapping FSDP...")
+        print(f"\n🔥 Loading {weights_path} on CPU, then wrapping {'DDP' if args.ddp else 'FSDP'}...")
     model = load_and_wrap_pi0(
         lambda: pi0_pytorch.PI0Pytorch(model_cfg),
         weights_path,
         local_rank,
         trainable=True,
         grad_checkpoint=not args.no_grad_checkpointing,
-        cpu_offload=args.cpu_offload,
+        cpu_offload=args.cpu_offload and not args.ddp,
+        ddp=args.ddp,
+        fp8=args.fp8,
     )
     optimizer = make_adamw(
-        model.parameters(), lr=args.lr, weight_decay=1e-4, cpu_offload=args.cpu_offload
+        model.parameters(), lr=args.lr, weight_decay=1e-4, cpu_offload=args.cpu_offload and not args.ddp
     )
-    model = maybe_compile(model, enabled=args.compile, rank=rank)
+    model = maybe_compile(model, enabled=args.compile, rank=rank, fp8=args.fp8)
     if rank == 0:
         first_param = next(model.parameters())
         print(
-            f"   -> FSDP param device={first_param.device} dtype={first_param.dtype} "
+            f"   -> param device={first_param.device} dtype={first_param.dtype} "
             f"allocated={torch.cuda.memory_allocated(device) / 1e9:.2f}GB"
         )
 
@@ -232,7 +238,7 @@ def main():
                 g["lr"] = lr
 
             optimizer.zero_grad(set_to_none=True)
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            with training_autocast(fp8=args.fp8):
                 losses = model(observation, actions)
                 loss = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
             loss.backward()
@@ -269,7 +275,9 @@ def main():
                             "training_steps": step,
                             "training_duration_sec": time.time() - start_time,
                         },
-                        "fsdp_sft": True,
+                        "ddp_sft": args.ddp,
+                        "fp8": args.fp8,
+                        "fsdp_sft": not args.ddp,
                         "dataset": "physical-intelligence/libero",
                     },
                     rank=rank,
@@ -290,7 +298,9 @@ def main():
                     "training_steps": args.steps,
                     "training_duration_sec": time.time() - start_time,
                 },
-                "fsdp_sft": True,
+                "ddp_sft": args.ddp,
+                "fp8": args.fp8,
+                "fsdp_sft": not args.ddp,
                 "dataset": "physical-intelligence/libero",
             },
             rank=rank,

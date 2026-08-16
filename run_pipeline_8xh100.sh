@@ -56,7 +56,12 @@ set -o pipefail
 log "Found $num_gpus GPU(s): $gpu_name (${gpu_mem_mb} MiB)."
 
 if [[ -z "${PIPELINE_PROFILE:-}" ]]; then
-  if [[ "$num_gpus" -ge 8 && "$gpu_mem_mb" -ge 60000 ]]; then
+  gpu_name_u=$(echo "$gpu_name" | tr '[:lower:]' '[:upper:]')
+  if [[ "$gpu_mem_mb" -ge 70000 ]] \
+      || [[ "$gpu_name_u" == *H100* ]] \
+      || [[ "$gpu_name_u" == *H200* ]] \
+      || [[ "$gpu_name_u" == *H800* ]] \
+      || [[ "$gpu_name_u" == *B200* ]]; then
     PIPELINE_PROFILE=h100
   else
     PIPELINE_PROFILE=consumer
@@ -107,6 +112,10 @@ SFT_WORKERS=4
 GRPO_WORKERS=4
 
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
+  # Hopper (H100/H200): full replica fits, so DDP skips FSDP all-gathers.
+  # FP8 Linear GEMMs via Transformer Engine. Fused AdamW + activation checkpointing.
+  SFT_OFFLOAD=(--ddp --fp8)
+  GRPO_OFFLOAD=(--ddp --fp8)
   SFT_STEPS=10000
   SFT_WARMUP=1000
   SFT_LR=1.6e-4
@@ -122,6 +131,15 @@ if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
   COLLECT_MAX_BATCH=6
   GROUP_SIZE=16
   BUDGET_ROLLOUTS=2400
+  if [[ "$num_gpus" -lt 8 ]]; then
+    # Single H200 still holds the replica; shrink local batch vs 8xH100 FSDP
+    # so activations + Adam (~50GB) stay inside 141GB with checkpointing.
+    SFT_BS="${SFT_BS_OVERRIDE:-48}"
+    GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
+    SFT_WORKERS=4
+    GRPO_WORKERS=4
+    log "Hopper single/few-GPU: DDP+FP8 with SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+  fi
 else
   # 24GB cards: FSDP2 leaf-shard + CPU offload so Adam states leave the GPU.
   # SDPA/FA2, fused/foreach Adam, pin_memory, torch.compile. Checkpointing stays
@@ -155,8 +173,11 @@ if [[ "$PIPELINE_SMOKE" == "1" ]]; then
   GRPO_CKPT_STEPS=2
   GROUP_SIZE=2
   BUDGET_ROLLOUTS=4
+  LOG_INTERVAL=1
   log "SMOKE MODE: short steps so the full wire-up can be verified on this box."
-  log "On 8x H100 leave PIPELINE_SMOKE unset (or 0) for the full recipe."
+  log "On H100/H200 leave PIPELINE_SMOKE unset (or 0) for the full recipe."
+else
+  LOG_INTERVAL=20
 fi
 
 run_torch() {
@@ -182,7 +203,9 @@ ensure_libero_dataset_cached()
 PY
 
 # ── STAGE 1: Full-Parameter SFT ──────────────────────────────────────────────
-if [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
+if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
+  log "Hopper profile: DDP replica + FP8 Linear GEMMs (fused AdamW, grad checkpointing)."
+elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
   log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
 fi
 log "🚀 [STAGE 1/5] Starting Full-Parameter SFT on ${NUM_GPUS} GPU(s)..."
@@ -199,7 +222,7 @@ run_torch "$ROOT/logs/sft_training.log" \
   --save-dir "$SFT_SAVE_DIR" \
   --checkpoint-dir "$ROOT/tmp/robot_train_sft_8xh100" \
   --checkpoint-steps "$SFT_CKPT_STEPS" \
-  --log-interval 1 \
+  --log-interval "$LOG_INTERVAL" \
   ${SFT_OFFLOAD[@]+"${SFT_OFFLOAD[@]}"}
 
 if [[ ! -f "$SFT_SAVE_DIR/model.safetensors" ]]; then
@@ -308,11 +331,11 @@ if [[ "$collect_status" -eq 0 ]]; then
   log "✅ [STAGE 3/5] GRPO rollouts collected under $ROLLOUTS_DIR"
 else
   log "WARNING: GRPO collection failed (exit $collect_status)."
-  if [[ "$PIPELINE_SMOKE" == "1" ]]; then
-    log "SMOKE MODE: continuing GRPO on the official LIBERO anchor only."
+  if [[ "$PIPELINE_SMOKE" == "1" || "$num_gpus" -lt 8 ]]; then
+    log "Continuing GRPO on the official LIBERO anchor only (no frontier extra-repo)."
     EXTRA_REPO_ARGS=()
   else
-    log "ERROR: collection is required for a full H100 run."
+    log "ERROR: collection is required for a full multi-GPU H100 run."
     exit 1
   fi
 fi
@@ -331,7 +354,7 @@ if [[ "$collect_ok" -eq 1 ]]; then
   set -e
   if [[ "$build_status" -ne 0 ]]; then
     log "WARNING: dataset build failed (exit $build_status)."
-    if [[ "$PIPELINE_SMOKE" == "1" ]]; then
+    if [[ "$PIPELINE_SMOKE" == "1" || "$num_gpus" -lt 8 ]]; then
       EXTRA_REPO_ARGS=()
     else
       exit 1
@@ -360,7 +383,7 @@ run_torch "$ROOT/logs/grpo_training.log" \
   --checkpoint-dir "$ROOT/tmp/robot_train_grpo_8xh100" \
   --checkpoint-steps "$GRPO_CKPT_STEPS" \
   --kl-coeff 0.04 \
-  --log-interval 1 \
+  --log-interval "$LOG_INTERVAL" \
   ${EXTRA_REPO_ARGS[@]+"${EXTRA_REPO_ARGS[@]}"} \
   ${GRPO_OFFLOAD[@]+"${GRPO_OFFLOAD[@]}"}
 
