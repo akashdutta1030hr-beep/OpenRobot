@@ -1,41 +1,67 @@
 #!/usr/bin/env bash
-# start_pm2_pipeline_8xh100.sh — PM2 Process Manager Script for 8x H100 Pipeline.
+# start_pm2_pipeline_8xh100.sh — PM2 launcher for the SFT + GRPO pipeline.
 #
-# Sets up the required paths and environment variables, then registers and launches
-# the master orchestration pipeline under PM2 to ensure robust execution and logging.
+# Same entrypoint on 8x H100 and on a 2x3090 smoke box. The orchestration
+# script auto-scales nproc / batch / offload from nvidia-smi.
 
 set -Eeuo pipefail
 
 ROOT="/root/OpenRobot"
-export PATH="/usr/local/bin:${PATH}"
+export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
 PM2_BIN="$(command -v pm2 || true)"
 if [[ -z "$PM2_BIN" ]]; then
   echo "Error: pm2 is not installed or not in PATH." >&2
   exit 1
 fi
 
-# 2. Extract Hugging Face token from existing miner config if available
 if [[ -z "${HF_TOKEN:-}" && -f "$ROOT/miner_robot.yaml" ]]; then
   HF_TOKEN="$(awk '/^[[:space:]]*token:/{print $2; exit}' "$ROOT/miner_robot.yaml")"
   export HF_TOKEN
 fi
+if [[ -z "${HF_TOKEN:-}" ]]; then
+  for cfg in "$ROOT"/miner_*.yaml; do
+    [[ -f "$cfg" ]] || continue
+    HF_TOKEN="$(awk '/^[[:space:]]*token:/{print $2; exit}' "$cfg")"
+    if [[ -n "${HF_TOKEN:-}" && "$HF_TOKEN" != "hf_xxx" ]]; then
+      export HF_TOKEN
+      break
+    fi
+  done
+fi
+if [[ -n "${HF_TOKEN:-}" ]]; then
+  export HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
+fi
 
-# 3. Clean up any stale PM2 processes with the same name
+export JAX_PLATFORMS="${JAX_PLATFORMS:-cpu}"
+export XLA_PYTHON_CLIENT_PREALLOCATE="${XLA_PYTHON_CLIENT_PREALLOCATE:-false}"
+export OPENPI_DISABLE_TORCH_COMPILE="${OPENPI_DISABLE_TORCH_COMPILE:-1}"
+export TOKENIZERS_PARALLELISM="${TOKENIZERS_PARALLELISM:-false}"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+export PYTHONUNBUFFERED=1
+
+chmod +x "$ROOT/run_pipeline_8xh100.sh" "$ROOT/collect_grpo_8xh100.sh"
+
 "$PM2_BIN" delete pipeline_8xh100 2>/dev/null || true
 
-# 4. Start the master pipeline script under PM2
-echo "🚀 Launching 8x H100 SFT + GRPO master pipeline under PM2..."
+echo "🚀 Launching SFT + GRPO master pipeline under PM2..."
 "$PM2_BIN" start "$ROOT/run_pipeline_8xh100.sh" \
   --name pipeline_8xh100 \
   --interpreter bash \
-  --no-autorestart
+  --no-autorestart \
+  --update-env
 
 echo "--------------------------------------------------------"
-echo "✅ PM2 process 'pipeline_8xh100' successfully registered!"
+echo "✅ PM2 process 'pipeline_8xh100' registered."
 echo "--------------------------------------------------------"
-echo "To monitor the real-time logs of your pipeline, run:"
+echo "Monitor logs:"
 echo "  pm2 logs pipeline_8xh100"
+echo "  tail -f $ROOT/logs/pipeline_8xh100.log"
 echo ""
-echo "To check the process status, run:"
+echo "Status:"
 echo "  pm2 status"
+echo "--------------------------------------------------------"
+echo "On 2x3090 this auto-runs a short smoke recipe (CPU offload, few steps)."
+echo "On 8x H100 it runs the full 10k SFT + GRPO recipe."
+echo "Force smoke:   PIPELINE_SMOKE=1 ./start_pm2_pipeline_8xh100.sh"
+echo "Force full:    PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 ./start_pm2_pipeline_8xh100.sh"
 echo "--------------------------------------------------------"

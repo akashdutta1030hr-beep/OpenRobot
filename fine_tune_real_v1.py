@@ -115,7 +115,6 @@ def ensure_libero_dataset_cached(expected_episodes: int = LIBERO_EXPECTED_EPISOD
 
     root = LIBERO_CACHE_ROOT
     info_path = root / "meta" / "info.json"
-    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     root.mkdir(parents=True, exist_ok=True)
 
@@ -132,31 +131,36 @@ def ensure_libero_dataset_cached(expected_episodes: int = LIBERO_EXPECTED_EPISOD
         flush=True,
     )
 
-    # Meta first (tiny). snapshot_download may no-op on 429 if local_dir already exists.
-    for attempt in range(1, 6):
-        if info_path.is_file():
+    last_error = None
+    for attempt in range(1, 8):
+        parquet_count, missing = _status()
+        if info_path.is_file() and not missing:
             break
         try:
+            print(
+                f"   -> snapshot_download attempt {attempt}/7 "
+                f"({len(missing)} parquet files still missing)...",
+                flush=True,
+            )
             snapshot_download(
                 repo_id=LIBERO_REPO_ID,
                 repo_type="dataset",
                 revision="v2.0",
                 local_dir=str(root),
-                allow_patterns=["meta/**", "README.md"],
-                max_workers=1,
+                max_workers=8,
                 token=token,
             )
+            last_error = None
         except HfHubHTTPError as e:
-            wait_s = min(120, 20 * attempt)
-            print(f"   -> Meta download HTTP {getattr(getattr(e, 'response', None), 'status_code', '?')}; wait {wait_s}s", flush=True)
+            last_error = e
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            wait_s = min(180, 20 * attempt)
+            print(f"   -> snapshot HTTP {status} attempt {attempt}/7; waiting {wait_s}s", flush=True)
             _time.sleep(wait_s)
 
-    last_error = None
-    while True:
-        parquet_count, missing = _status()
-        if not missing:
-            break
-        print(f"   -> {len(missing)} parquet files still missing; downloading...", flush=True)
+    parquet_count, missing = _status()
+    if missing:
+        print(f"   -> snapshot left {len(missing)} parquet files; filling individually...", flush=True)
         progressed = 0
         for rel in missing:
             dest = root / rel
@@ -190,7 +194,8 @@ def ensure_libero_dataset_cached(expected_episodes: int = LIBERO_EXPECTED_EPISOD
                 raise FileNotFoundError(
                     f"Failed to download {rel} after retries"
                 ) from last_error
-        if progressed == 0:
+        parquet_count, missing = _status()
+        if missing:
             raise FileNotFoundError(
                 f"LIBERO cache incomplete: {parquet_count}/{expected_episodes} parquet files in {root}"
             ) from last_error

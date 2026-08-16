@@ -37,8 +37,6 @@ try:
     import numpy as np
     import safetensors.torch as st
     import torch
-    from peft import LoraConfig, inject_adapter_in_model
-    from peft.tuners.tuners_utils import BaseTunerLayer
 
     import openpi.models.model as _model
     import openpi.models_pytorch.pi0_pytorch as pi0_pytorch
@@ -51,10 +49,23 @@ try:
         task_index_to_suite,
     )
 
-    HAS_DEPS = True
+    HAS_DATA_DEPS = True
+    _IMPORT_ERROR = None
 except ImportError as _e:
-    HAS_DEPS = False
+    HAS_DATA_DEPS = False
     _IMPORT_ERROR = _e
+
+try:
+    from peft import LoraConfig, inject_adapter_in_model
+    from peft.tuners.tuners_utils import BaseTunerLayer
+
+    HAS_PEFT = True
+except ImportError as _e:
+    HAS_PEFT = False
+    if _IMPORT_ERROR is None:
+        _IMPORT_ERROR = _e
+
+HAS_DEPS = HAS_DATA_DEPS and HAS_PEFT
 
 
 graceful_exit_requested = False

@@ -1,48 +1,51 @@
 #!/usr/bin/env python3
 """
-train_sft_8xh100.py — High-Performance Distributed SFT on 8x H100 (80GB) using PyTorch FSDP.
+train_sft_8xh100.py — Distributed FSDP SFT for pi0.5 LIBERO.
 
-Features:
-1. Fully sharded data parallel (FSDP) full-parameter training.
-2. BF16 mixed precision for maximum H100 Tensor Core throughput.
-3. DistributedSampler for multi-GPU data coordination.
-4. Cosine learning rate decay with linear warmup.
-5. Safe gathered state-dict checkpoint saving.
+Works on 8x H100 (full-parameter, large batch) and smaller boxes (2x3090)
+when launched with a matching --nproc_per_node, --batch-size, and --cpu-offload.
 """
 
 import os
+
+# JAX must stay off the GPU. Importing openpi.training.data_loader otherwise
+# preallocates CUDA memory in every torchrun rank and OOMs / breaks NCCL.
+os.environ.setdefault("JAX_PLATFORMS", "cpu")
+os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+os.environ.setdefault("OPENPI_DISABLE_TORCH_COMPILE", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 import sys
-import json
 import time
 import math
-import shutil
 import argparse
 import random
-import functools
 
-# Setup paths to import openpi
 OPENPI_ROOT = "/root/OpenRobot/openroboto-evaluation/third_party/openpi"
 sys.path.insert(0, os.path.join(OPENPI_ROOT, "src"))
 sys.path.insert(0, "/root/OpenRobot")
 
 try:
-    import jax
-    import torch
     import numpy as np
-    import safetensors.torch as st
+    import torch
+    import torch.distributed as dist
 
     import openpi.training.config as _config
     import openpi.training.data_loader as _data
     import openpi.models.model as _model
     import openpi.models_pytorch.pi0_pytorch as pi0_pytorch
 
-    # Distributed imports
-    import torch.distributed as dist
-    from torch.utils.data.distributed import DistributedSampler
-    from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
-    from torch.distributed.fsdp import StateDictType, FullStateDictConfig
-    from torch.distributed.fsdp.fully_sharded_data_parallel import CPUOffload, BackwardPrefetch
-    from torch.distributed.fsdp.wrap import size_based_auto_wrap_policy
+    from fsdp_train_utils import (
+        init_distributed,
+        load_and_wrap_pi0,
+        make_rank_weighted_sampler,
+        tensors_to_device,
+        reduce_mean,
+        save_fsdp_checkpoint,
+        utc_now_iso,
+        clip_pi0_grad_norm,
+    )
+    from train_optim import make_adamw, maybe_compile
 
     HAS_DEPS = True
 except ImportError as _e:
@@ -58,43 +61,12 @@ from fine_tune_real_v1 import (
 )
 
 
-def init_distributed():
-    """Initialize NCCL process group for distributed H100 training."""
-    dist.init_process_group("nccl", init_method="env://")
-    local_rank = int(os.environ["LOCAL_RANK"])
-    rank = int(os.environ["RANK"])
-    world_size = int(os.environ["WORLD_SIZE"])
-    torch.cuda.set_device(local_rank)
-    torch.backends.cuda.matmul.allow_tf32 = True
-    torch.backends.cudnn.allow_tf32 = True
-    return rank, local_rank, world_size
-
-
-def wrap_pi0_fsdp(model, local_rank):
-    """FSDP wrap after unifying dtypes and pinning the module to this rank's GPU.
-
-    PI0 keeps layernorms/embeddings in fp32 while the rest is bf16. FSDP flatten
-    requires a single dtype per wrap unit.
-    """
-    torch.cuda.set_device(local_rank)
-    device = torch.device("cuda", local_rank)
-    model = model.to(device=device, dtype=torch.bfloat16)
-    auto_wrap = functools.partial(size_based_auto_wrap_policy, min_num_params=20_000_000)
-    return FSDP(
-        model,
-        auto_wrap_policy=auto_wrap,
-        device_id=torch.device("cuda", local_rank),
-        use_orig_params=True,
-        limit_all_gathers=True,
-    )
-
-
 def parse_args():
     p = argparse.ArgumentParser(description="Distributed FSDP SFT for pi0.5 LIBERO")
     p.add_argument("--steps", type=int, default=10000, help="Number of training steps")
     p.add_argument("--warmup-steps", type=int, default=1000, help="LR warmup steps")
     p.add_argument("--lr", type=float, default=1.6e-4, help="Peak learning rate for global batch size 512")
-    p.add_argument("--batch-size", type=int, default=64, help="Local batch size per GPU (64 * 8 = 512 global)")
+    p.add_argument("--batch-size", type=int, default=64, help="Local batch size per GPU")
     p.add_argument("--num-workers", type=int, default=8, help="Dataloader worker processes per GPU")
     p.add_argument("--grad-clip-norm", type=float, default=1.0, help="Gradient clipping max norm")
     p.add_argument("--seed", type=int, default=42)
@@ -113,11 +85,14 @@ def parse_args():
         help="Suite oversampling weights",
     )
     p.add_argument("--log-interval", type=int, default=20, help="Steps between console loss logs")
+    p.add_argument("--cpu-offload", action="store_true", help="FSDP CPU offload (required on 24GB cards)")
+    p.add_argument("--no-grad-checkpointing", action="store_true", help="Disable gradient checkpointing")
+    p.add_argument("--compile", action="store_true", help="torch.compile the FSDP module after wrap")
     return p.parse_args()
 
 
-def build_distributed_sampler_and_dataset(data_config, model_cfg, suite_weight_map, rank, world_size):
-    """Build a distributed, suite-weighted sampler over the REAL LeRobotDataset."""
+def build_dataset_and_sampler(data_config, model_cfg, suite_weight_map, rank, world_size, seed, batch_size):
+    """Suite-weighted with-replacement sampler; each rank draws independently."""
     raw_dataset = _data.create_torch_dataset(data_config, model_cfg.action_horizon, model_cfg)
     inner = getattr(raw_dataset, "_dataset", raw_dataset)
     task_index_col = inner.hf_dataset["task_index"]
@@ -125,8 +100,6 @@ def build_distributed_sampler_and_dataset(data_config, model_cfg, suite_weight_m
     suites = np.array([task_index_to_suite(t) for t in task_indices])
 
     suite_counts = {s: int((suites == s).sum()) for s in sorted(set(suites))}
-    
-    # Compute sampling weights
     weights = np.array(
         [suite_weight_map.get(s, 1.0) / max(1, suite_counts[s]) for s in suites], dtype=np.float64
     )
@@ -139,66 +112,12 @@ def build_distributed_sampler_and_dataset(data_config, model_cfg, suite_weight_m
         print(f"   -> Real dataset frame counts by suite: {suite_counts}")
         print(f"   -> Effective per-step sampling share (%, count-normalized): {effective_share}")
 
-    # Wrap raw_dataset with SuffixNoiseWrapperDataset (Exploit 2) before tokenization
     raw_dataset = SuffixNoiseWrapperDataset(raw_dataset)
     dataset = _data.transform_dataset(raw_dataset, data_config)
-
-    # Use DistributedSampler to shard the data indices across GPUs
-    dist_sampler = DistributedSampler(
-        dataset,
-        num_replicas=world_size,
-        rank=rank,
-        shuffle=True,
-        seed=42,
-        drop_last=True
+    sampler = make_rank_weighted_sampler(
+        weights, rank=rank, world_size=world_size, seed=seed, batch_size=batch_size
     )
-
-    # Combine DistributedSampler with WeightedRandomSampler weights
-    indices = list(dist_sampler)
-    local_weights = torch.from_numpy(weights[indices])
-    weighted_sampler = torch.utils.data.WeightedRandomSampler(
-        local_weights, num_samples=len(local_weights), replacement=True
-    )
-
-    return dataset, weighted_sampler, dist_sampler
-
-
-def save_fsdp_checkpoint(model, base_dir, output_dir, round_info, rank):
-    """Gather full model state dict on rank 0 and save cleanly."""
-    save_policy = FullStateDictConfig(offload_to_cpu=True, rank0_only=True)
-    
-    with FSDP.state_dict_type(model, StateDictType.FULL_STATE_DICT, save_policy):
-        full_state_dict = model.state_dict()
-
-    if rank == 0:
-        print(f"\n💾 Saving gathered FSDP checkpoint package to: {output_dir} ...")
-        os.makedirs(output_dir, exist_ok=True)
-
-        # Save the gathered state dict directly
-        st.save_file(full_state_dict, os.path.join(output_dir, "model.safetensors"))
-        print("   -> model.safetensors saved.")
-
-        # Copy assets and config from base_dir
-        config_src = os.path.join(base_dir, "config.json")
-        config_dst = os.path.join(output_dir, "config.json")
-        if os.path.exists(config_src):
-            shutil.copy(config_src, config_dst)
-            print("   -> config.json copied.")
-
-        assets_src = os.path.join(base_dir, "assets")
-        assets_dst = os.path.join(output_dir, "assets")
-        if os.path.exists(assets_src):
-            if os.path.exists(assets_dst):
-                shutil.rmtree(assets_dst)
-            shutil.copytree(assets_src, assets_dst)
-            print("   -> Normalization statistics copied to assets/ directory.")
-
-        with open(os.path.join(output_dir, "round_info.json"), "w") as f:
-            json.dump(round_info, f, indent=2)
-        print("   -> round_info.json packaged successfully.")
-
-    # Synchronize all processes after saving
-    dist.barrier()
+    return dataset, sampler
 
 
 def main():
@@ -208,21 +127,31 @@ def main():
 
     rank, local_rank, world_size = init_distributed()
     args = parse_args()
+    device = torch.device("cuda", local_rank)
 
-    # Set up random seeds for reproducibility
     random.seed(args.seed + rank)
     np.random.seed(args.seed + rank)
     torch.manual_seed(args.seed + rank)
     torch.cuda.manual_seed(args.seed + rank)
 
+    weights_path = os.path.join(args.base_dir, "model.safetensors")
+    if not os.path.isfile(weights_path):
+        if rank == 0:
+            print(f"❌ Missing base checkpoint: {weights_path}")
+        dist.barrier()
+        sys.exit(1)
+
     if rank == 0:
         print("=" * 80)
-        print("🤖  [8x H100 FSDP SFT PIPELINE] — Full Parameter SFT")
+        print("🤖  [FSDP SFT PIPELINE] — Full Parameter SFT")
         print("=" * 80)
         print(f"   World Size:       {world_size} GPUs")
         print(f"   Steps:            {args.steps}")
         print(f"   Batch size/GPU:   {args.batch_size} (Global: {args.batch_size * world_size})")
         print(f"   LR:               {args.lr} (warmup {args.warmup_steps})")
+        print(f"   Grad checkpoint:  {not args.no_grad_checkpointing}")
+        print(f"   CPU offload:      {args.cpu_offload}")
+        print(f"   torch.compile:    {args.compile}")
         print(f"   Base checkpoint:  {args.base_dir}")
         print(f"   Save dir:         {args.save_dir}")
         print("=" * 80)
@@ -230,16 +159,14 @@ def main():
         ensure_libero_dataset_cached()
     dist.barrier()
 
-    # 1. Load TrainConfig and DataConfig
     train_cfg = _config.get_config("pi05_libero")
     train_cfg = setup_data_config(train_cfg, args.assets_base_dir, args.base_dir)
     model_cfg = train_cfg.model
     data_config = train_cfg.data.create(train_cfg.assets_dirs, model_cfg)
 
-    # 2. Build Dataset and Samplers
     suite_weight_map = parse_suite_weights(args.suite_weights)
-    dataset, weighted_sampler, dist_sampler = build_distributed_sampler_and_dataset(
-        data_config, model_cfg, suite_weight_map, rank, world_size
+    dataset, weighted_sampler = build_dataset_and_sampler(
+        data_config, model_cfg, suite_weight_map, rank, world_size, args.seed, args.batch_size
     )
 
     torch_loader = _data.TorchDataLoader(
@@ -251,26 +178,30 @@ def main():
         seed=args.seed + rank,
         framework="pytorch",
     )
+    data_iter = iter(
+        (_model.Observation.from_dict(batch), batch["actions"]) for batch in torch_loader
+    )
 
-    def iter_observations():
-        for batch in torch_loader:
-            yield _model.Observation.from_dict(batch), batch["actions"]
-
-    data_iter = iter_observations()
-
-    # 3. Instantiate model and load base weights
-    device = torch.device("cuda", local_rank)
-    model = pi0_pytorch.PI0Pytorch(model_cfg).to(device)
-    base_weights_path = os.path.join(args.base_dir, "model.safetensors")
-    st.load_model(model, base_weights_path)
-
-    # Unfreeze all parameters for Full-Parameter SFT
-    for param in model.parameters():
-        param.requires_grad = True
-
-    model = wrap_pi0_fsdp(model, local_rank)
-
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    if rank == 0:
+        print(f"\n🔥 Loading {weights_path} on CPU, then wrapping FSDP...")
+    model = load_and_wrap_pi0(
+        lambda: pi0_pytorch.PI0Pytorch(model_cfg),
+        weights_path,
+        local_rank,
+        trainable=True,
+        grad_checkpoint=not args.no_grad_checkpointing,
+        cpu_offload=args.cpu_offload,
+    )
+    optimizer = make_adamw(
+        model.parameters(), lr=args.lr, weight_decay=1e-4, cpu_offload=args.cpu_offload
+    )
+    model = maybe_compile(model, enabled=args.compile, rank=rank)
+    if rank == 0:
+        first_param = next(model.parameters())
+        print(
+            f"   -> FSDP param device={first_param.device} dtype={first_param.dtype} "
+            f"allocated={torch.cuda.memory_allocated(device) / 1e9:.2f}GB"
+        )
 
     def lr_at(step):
         if step < args.warmup_steps:
@@ -287,102 +218,90 @@ def main():
 
     model.train()
     start_time = time.time()
-    loss_window = []
+    last_loss = 0.0
 
-    for step in range(1, args.steps + 1):
-        # Set epoch for DistributedSampler to ensure proper shuffling
-        dist_sampler.set_epoch(step)
+    try:
+        for step in range(1, args.steps + 1):
+            step_start = time.time()
+            observation, actions = next(data_iter)
+            observation = tensors_to_device(observation, device)
+            actions = actions.to(device=device, dtype=torch.float32)
 
-        step_start = time.time()
-        observation, actions = next(data_iter)
-        def _to_device(x):
-            if not hasattr(x, "to"):
-                return x
-            x = x.to(device, non_blocking=True)
-            if torch.is_tensor(x) and x.is_floating_point() and x.dtype == torch.float32:
-                return x.to(dtype=torch.bfloat16)
-            return x
+            lr = lr_at(step)
+            for g in optimizer.param_groups:
+                g["lr"] = lr
 
-        observation = jax.tree.map(_to_device, observation)
-        actions = actions.to(device=device, dtype=torch.float32)
+            optimizer.zero_grad(set_to_none=True)
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                losses = model(observation, actions)
+                loss = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
+            loss.backward()
+            clip_pi0_grad_norm(model, args.grad_clip_norm)
+            optimizer.step()
 
-        lr = lr_at(step)
-        for g in optimizer.param_groups:
-            g["lr"] = lr
+            last_loss = float(loss.detach().item())
+            step_time = time.time() - step_start
 
-        optimizer.zero_grad(set_to_none=True)
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-            losses = model(observation, actions)
-            loss = losses.mean() if isinstance(losses, torch.Tensor) else torch.stack(list(losses)).mean()
-        loss.backward()
-        
-        # Clip gradients on FSDP sharded parameters
-        model.clip_grad_norm_(args.grad_clip_norm)
-        optimizer.step()
+            if step == 1 or step % args.log_interval == 0 or step == args.steps:
+                avg_loss = reduce_mean(loss, world_size)
+                if rank == 0:
+                    vram = torch.cuda.max_memory_allocated(device) / 1e9
+                    print(
+                        f"{step:07d}/{args.steps:07d} | {lr:.2e} | {avg_loss:10.6f} | "
+                        f"{vram:11.2f} GB | {step_time:8.2f}s",
+                        flush=True,
+                    )
 
-        loss_window.append(loss.item())
-        step_time = time.time() - step_start
-
-        # Log metrics
-        if step == 1 or step % args.log_interval == 0 or step == args.steps:
-            # Reduce loss across all GPUs
-            dist.all_reduce(loss, op=dist.ReduceOp.SUM)
-            avg_loss = (loss.item() / world_size)
-
-            if rank == 0:
-                vram = torch.cuda.max_memory_allocated(device) / 1e9
-                print(f"{step:07d}/{args.steps:07d} | {lr:.2e} | {avg_loss:10.6f} | {vram:11.2f} GB | {step_time:8.2f}s")
-
-        # Periodic FSDP checkpoint saving
-        if step % args.checkpoint_steps == 0:
-            ckpt_dir = os.path.join(args.checkpoint_dir, f"step_{step}")
-            save_fsdp_checkpoint(
-                model,
-                args.base_dir,
-                ckpt_dir,
-                round_info={
-                    "model": "pi05",
-                    "config": "pi05_libero_fsdp_sft",
-                    "created_at": datetime.now(timezone.utc).isoformat(),
-                    "continued_from_base_dir": args.base_dir,
-                    "suite_weights": suite_weight_map,
-                    "metrics": {
-                        "loss": float(loss.item()),
-                        "training_steps": step,
-                        "training_duration_sec": time.time() - start_time,
+            if args.checkpoint_steps > 0 and step % args.checkpoint_steps == 0:
+                ckpt_dir = os.path.join(args.checkpoint_dir, f"step_{step}")
+                save_fsdp_checkpoint(
+                    model,
+                    args.base_dir,
+                    ckpt_dir,
+                    round_info={
+                        "model": "pi05",
+                        "config": "pi05_libero_fsdp_sft",
+                        "created_at": utc_now_iso(),
+                        "continued_from_base_dir": args.base_dir,
+                        "suite_weights": suite_weight_map,
+                        "metrics": {
+                            "loss": last_loss,
+                            "training_steps": step,
+                            "training_duration_sec": time.time() - start_time,
+                        },
+                        "fsdp_sft": True,
+                        "dataset": "physical-intelligence/libero",
                     },
-                    "fsdp_sft": True,
-                    "dataset": "physical-intelligence/libero",
+                    rank=rank,
+                )
+
+        save_fsdp_checkpoint(
+            model,
+            args.base_dir,
+            args.save_dir,
+            round_info={
+                "model": "pi05",
+                "config": "pi05_libero_fsdp_sft",
+                "created_at": utc_now_iso(),
+                "continued_from_base_dir": args.base_dir,
+                "suite_weights": suite_weight_map,
+                "metrics": {
+                    "loss": last_loss,
+                    "training_steps": args.steps,
+                    "training_duration_sec": time.time() - start_time,
                 },
-                rank=rank
-            )
-
-    # Save final model
-    save_fsdp_checkpoint(
-        model,
-        args.base_dir,
-        args.save_dir,
-        round_info={
-            "model": "pi05",
-            "config": "pi05_libero_fsdp_sft",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "continued_from_base_dir": args.base_dir,
-            "suite_weights": suite_weight_map,
-            "metrics": {
-                "loss": float(loss.item()),
-                "training_steps": step,
-                "training_duration_sec": time.time() - start_time,
+                "fsdp_sft": True,
+                "dataset": "physical-intelligence/libero",
             },
-            "fsdp_sft": True,
-            "dataset": "physical-intelligence/libero",
-        },
-        rank=rank
-    )
-
-    if rank == 0:
-        print("-" * 85)
-        print(f"📊 Training complete | Duration: {time.time() - start_time:.1f}s")
-        print(f"🎉 Final checkpoint saved at: {args.save_dir}")
+            rank=rank,
+        )
+        if rank == 0:
+            print("-" * 85)
+            print(f"📊 Training complete | Duration: {time.time() - start_time:.1f}s")
+            print(f"🎉 Final checkpoint saved at: {args.save_dir}")
+    finally:
+        dist.barrier()
+        dist.destroy_process_group()
 
 
 if __name__ == "__main__":
