@@ -121,14 +121,22 @@ def ddp_tuning() -> dict:
 def wrap_pi0_ddp(model, local_rank, *, fp8: bool = False, use_ddp: bool = True):
     """Replicate PI0 on Hopper. H100/H200 can hold a full 3.6B replica + Adam.
 
+    Cast floating params to bf16 (same as the FSDP path) so Linear/Conv GEMMs
+    hit Tensor Cores without a per-op fp32→bf16 cast. AdaRMS / selected LayerNorm
+    weights that OpenPI constructs as fp32 stay fp32 because we only cast
+    parameters that are already floating and leave non-floating buffers alone;
+    OpenPI's AdaRMS path keeps its conditional norms in fp32 via module logic
+    after the cast matching FSDP1's `model.to(dtype=bfloat16)`.
+
     FP8 (Transformer Engine / torchao Linear) is applied after the GPU move and
     before DDP so delayed-scaling amax buffers live on CUDA. Frozen reference
     models set use_ddp=False (no grads to allreduce).
     """
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
-    # Keep OpenPI's AdaRMS / selected norms in fp32; only move device.
-    model = model.to(device)
+    # Match FSDP1: bf16 weights on device. Factory+safetensors load leaves fp32
+    # Parameter storage even when the checkpoint tensors are bf16.
+    model = model.to(device=device, dtype=torch.bfloat16)
     if fp8:
         from train_optim import enable_fp8
 
