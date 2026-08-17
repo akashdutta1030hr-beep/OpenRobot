@@ -39,18 +39,18 @@ export OPENPI_DISABLE_TORCH_COMPILE="${OPENPI_DISABLE_TORCH_COMPILE:-1}"
 export TOKENIZERS_PARALLELISM="${TOKENIZERS_PARALLELISM:-false}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 export PYTHONUNBUFFERED=1
-# nanochrono-aligned Hopper defaults (FA2 excluded — PI0 mask forces mem-efficient SDPA).
-export OPENPI_FP8_BACKEND="${OPENPI_FP8_BACKEND:-torchao}"
-export OPENPI_COMPILE_MODE="${OPENPI_COMPILE_MODE:-default}"
+# Hopper DDP defaults (SDPA mem-efficient; FA2 rejected on masked dual-stream).
+# FP8/compile left unset — Dynamo+AC crashes; eager FP8 is slower than bf16 here.
 export OPENPI_PREFETCH_FACTOR="${OPENPI_PREFETCH_FACTOR:-4}"
-export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/root/OpenRobot/tmp/torchinductor}"
 export OPENPI_DDP_STATIC_GRAPH="${OPENPI_DDP_STATIC_GRAPH:-1}"
 export OPENPI_DDP_FIND_UNUSED="${OPENPI_DDP_FIND_UNUSED:-0}"
 export OPENPI_DDP_BUCKET_MB="${OPENPI_DDP_BUCKET_MB:-256}"
 export OPENPI_DDP_BROADCAST_BUFFERS="${OPENPI_DDP_BROADCAST_BUFFERS:-0}"
+# Do not export TORCH_LOGS= (empty) — torch treats that as a broken LogState.
+unset TORCH_LOGS 2>/dev/null || true
 export PIPELINE_SMOKE="${PIPELINE_SMOKE:-0}"
 export PIPELINE_PROFILE="${PIPELINE_PROFILE:-h100}"
-mkdir -p "$TORCHINDUCTOR_CACHE_DIR" "$ROOT/logs" "$ROOT/tmp"
+mkdir -p "$ROOT/logs" "$ROOT/tmp"
 
 chmod +x "$ROOT/run_pipeline_8xh100.sh" "$ROOT/collect_grpo_8xh100.sh"
 
@@ -74,7 +74,7 @@ echo "Status:"
 echo "  pm2 status"
 echo "--------------------------------------------------------"
 echo "On 2x3090 this auto-runs a short smoke recipe (CPU offload, few steps)."
-echo "On H100/H200: DDP + torchao FP8 + torch.compile + fused AdamW (SDPA, not FA2)."
+echo "On H100/H200: DDP + bf16 + fused AdamW + hybrid ckpt, BS=64 (no FP8/compile)."
 echo "Force smoke:   PIPELINE_SMOKE=1 ./start_pm2_pipeline_8xh100.sh"
 echo "Force full:    PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 ./start_pm2_pipeline_8xh100.sh"
 echo "Logs:          pm2 logs pipeline_8xh100"

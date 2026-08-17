@@ -116,13 +116,13 @@ SFT_WORKERS=4
 GRPO_WORKERS=4
 
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  # Hopper: nanochrono-ft stack minus FlashAttention (PI0 dual-stream always
-  # passes an attn mask → FA2 rejected; keep mem-efficient SDPA).
-  #   DDP + torchao FP8 + torch.compile + fused AdamW + pin/prefetch
-  #   Dual-stream layer ckpt stays on (VRAM); PI0 embed ckpt off for throughput.
-  # BS=64 ≈ 114GB reserved (near the ~100GB H200 occupancy sweet spot).
-  SFT_OFFLOAD=(--ddp --fp8 --compile --no-grad-checkpointing)
-  GRPO_OFFLOAD=(--ddp --fp8 --compile --no-grad-checkpointing)
+  # Hopper working recipe (validated ~3.2s/step @ BS=64, ~114GB):
+  #   DDP + bf16 + fused AdamW + TF32 + pin/prefetch + mem-efficient SDPA
+  #   Dual-stream layer ckpt ON in gemma (VRAM); PI0 embed ckpt OFF via flag.
+  # Do NOT use --fp8/--compile here: torchao FP8 without compile is slower than
+  # bf16, and torch.compile + AC crashes Dynamo (BackendCompilerFailed).
+  SFT_OFFLOAD=(--ddp --no-grad-checkpointing)
+  GRPO_OFFLOAD=(--ddp --no-grad-checkpointing)
   SFT_STEPS=10000
   SFT_WARMUP=1000
   SFT_LR=1.6e-4
@@ -143,7 +143,7 @@ if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
     GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
     SFT_WORKERS=4
     GRPO_WORKERS=4
-    log "Hopper single/few-GPU: DDP+FP8+compile SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+    log "Hopper single/few-GPU: DDP+bf16 SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
   fi
 else
   # 24GB cards: FSDP2 leaf-shard + CPU offload so Adam states leave the GPU.
