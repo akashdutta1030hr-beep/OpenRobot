@@ -198,6 +198,18 @@ else
   LOG_INTERVAL=20
 fi
 
+# Optional wall-clock overrides (e.g. fast <2h recipe after SFT is done).
+[[ -n "${GROUP_SIZE_OVERRIDE:-}" ]] && GROUP_SIZE="$GROUP_SIZE_OVERRIDE"
+[[ -n "${BUDGET_ROLLOUTS_OVERRIDE:-}" ]] && BUDGET_ROLLOUTS="$BUDGET_ROLLOUTS_OVERRIDE"
+[[ -n "${GRPO_STEPS_OVERRIDE:-}" ]] && GRPO_STEPS="$GRPO_STEPS_OVERRIDE"
+[[ -n "${GRPO_WARMUP_OVERRIDE:-}" ]] && GRPO_WARMUP="$GRPO_WARMUP_OVERRIDE"
+[[ -n "${GRPO_CKPT_STEPS_OVERRIDE:-}" ]] && GRPO_CKPT_STEPS="$GRPO_CKPT_STEPS_OVERRIDE"
+[[ -n "${COLLECT_MAX_BATCH_OVERRIDE:-}" ]] && COLLECT_MAX_BATCH="$COLLECT_MAX_BATCH_OVERRIDE"
+PLAN_TOP_K="${PLAN_TOP_K:-10}"
+PLAN_MAX_TRIALS="${PLAN_MAX_TRIALS:-20}"
+log "Collect/plan knobs: GROUP_SIZE=$GROUP_SIZE BUDGET_ROLLOUTS=$BUDGET_ROLLOUTS TOP_K=$PLAN_TOP_K MAX_TRIALS=$PLAN_MAX_TRIALS"
+log "GRPO knobs: STEPS=$GRPO_STEPS WARMUP=$GRPO_WARMUP CKPT_STEPS=$GRPO_CKPT_STEPS BS=$GRPO_BS"
+
 run_torch() {
   local log_file="$1"
   shift
@@ -221,42 +233,79 @@ ensure_libero_dataset_cached()
 PY
 
 # ── STAGE 1: SFT (LoRA default on Hopper; full FT via PIPELINE_SFT_MODE=full) ─
-if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  log "Hopper profile: SFT_MODE=${PIPELINE_SFT_MODE:-lora} DDP+bf16 SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS (no FP8/compile)"
-elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
-  log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
-fi
-if [[ "${PIPELINE_SFT_MODE:-}" == "full" ]] || [[ "$PIPELINE_PROFILE" != "h100" ]]; then
-  log "🚀 [STAGE 1/5] Starting Full-Parameter SFT on ${NUM_GPUS} GPU(s)..."
-else
-  log "🚀 [STAGE 1/5] Starting DDP LoRA SFT on ${NUM_GPUS} GPU(s)..."
-fi
+# Resume after a finished SFT: SKIP_SFT=1 (or PIPELINE_FROM=collect|plan|grpo|build|train).
 SFT_SAVE_DIR="$ROOT/tmp/pi05-sft-king-8xh100"
-
-run_torch "$ROOT/logs/sft_training.log" \
-  "$ROOT/train_sft_8xh100.py" \
-  --steps "$SFT_STEPS" \
-  --warmup-steps "$SFT_WARMUP" \
-  --lr "$SFT_LR" \
-  --batch-size "$SFT_BS" \
-  --num-workers "$SFT_WORKERS" \
-  --base-dir "$KING_DIR" \
-  --save-dir "$SFT_SAVE_DIR" \
-  --checkpoint-dir "$ROOT/tmp/robot_train_sft_8xh100" \
-  --checkpoint-steps "$SFT_CKPT_STEPS" \
-  --log-interval "$LOG_INTERVAL" \
-  ${SFT_OFFLOAD[@]+"${SFT_OFFLOAD[@]}"}
-
-if [[ ! -f "$SFT_SAVE_DIR/model.safetensors" ]]; then
-  log "ERROR: SFT did not write $SFT_SAVE_DIR/model.safetensors"
-  exit 1
+PIPELINE_FROM="${PIPELINE_FROM:-}"
+SKIP_SFT="${SKIP_SFT:-0}"
+SKIP_COLLECT="${SKIP_COLLECT:-0}"
+if [[ "$PIPELINE_FROM" == "collect" || "$PIPELINE_FROM" == "plan" || "$PIPELINE_FROM" == "grpo" || "$PIPELINE_FROM" == "build" || "$PIPELINE_FROM" == "train" ]]; then
+  SKIP_SFT=1
 fi
-log "✅ [STAGE 1/5] SFT complete. Checkpoint saved to $SFT_SAVE_DIR"
+if [[ "$PIPELINE_FROM" == "build" || "$PIPELINE_FROM" == "train" || "$PIPELINE_FROM" == "grpo" ]]; then
+  SKIP_COLLECT=1
+fi
+
+BUILD_MAX_EPISODES="${BUILD_MAX_EPISODES:-0}"
+BUILD_MAX_COPIES="${BUILD_MAX_COPIES:-4}"
+EXTRA_REPO_WEIGHT="${EXTRA_REPO_WEIGHT:-4.0}"
+log "Build knobs: MAX_EPISODES=$BUILD_MAX_EPISODES MAX_COPIES=$BUILD_MAX_COPIES EXTRA_WEIGHT=$EXTRA_REPO_WEIGHT"
+
+if [[ "$SKIP_SFT" == "1" ]]; then
+  if [[ ! -f "$SFT_SAVE_DIR/model.safetensors" ]]; then
+    log "ERROR: SKIP_SFT=1 but missing $SFT_SAVE_DIR/model.safetensors"
+    exit 1
+  fi
+  log "⏭️  [STAGE 1/5] Skipping SFT (SKIP_SFT=1). Using checkpoint: $SFT_SAVE_DIR"
+else
+  if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
+    log "Hopper profile: SFT_MODE=${PIPELINE_SFT_MODE:-lora} DDP+bf16 SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS (no FP8/compile)"
+  elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
+    log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
+  fi
+  if [[ "${PIPELINE_SFT_MODE:-}" == "full" ]] || [[ "$PIPELINE_PROFILE" != "h100" ]]; then
+    log "🚀 [STAGE 1/5] Starting Full-Parameter SFT on ${NUM_GPUS} GPU(s)..."
+  else
+    log "🚀 [STAGE 1/5] Starting DDP LoRA SFT on ${NUM_GPUS} GPU(s)..."
+  fi
+
+  run_torch "$ROOT/logs/sft_training.log" \
+    "$ROOT/train_sft_8xh100.py" \
+    --steps "$SFT_STEPS" \
+    --warmup-steps "$SFT_WARMUP" \
+    --lr "$SFT_LR" \
+    --batch-size "$SFT_BS" \
+    --num-workers "$SFT_WORKERS" \
+    --base-dir "$KING_DIR" \
+    --save-dir "$SFT_SAVE_DIR" \
+    --checkpoint-dir "$ROOT/tmp/robot_train_sft_8xh100" \
+    --checkpoint-steps "$SFT_CKPT_STEPS" \
+    --log-interval "$LOG_INTERVAL" \
+    ${SFT_OFFLOAD[@]+"${SFT_OFFLOAD[@]}"}
+
+  if [[ ! -f "$SFT_SAVE_DIR/model.safetensors" ]]; then
+    log "ERROR: SFT did not write $SFT_SAVE_DIR/model.safetensors"
+    exit 1
+  fi
+  log "✅ [STAGE 1/5] SFT complete. Checkpoint saved to $SFT_SAVE_DIR"
+fi
 
 # ── STAGE 2: GRPO Planning ───────────────────────────────────────────────────
-log "🚀 [STAGE 2/5] Planning GRPO leverage shards..."
 PLAN_FILE="$ROOT/tmp/grpo_plan_8xh100.txt"
 PLAN_JSON="$ROOT/tmp/grpo_plan_8xh100.json"
+ROLLOUTS_DIR="$ROOT/tmp/grpo_rollouts_8xh100/r1"
+REPO_ID="local/libero_pro_grpo_frontier_8xh100"
+EXTRA_REPO_ARGS=(--extra-repo-id "$REPO_ID" --extra-weight "$EXTRA_REPO_WEIGHT")
+collect_ok=0
+
+if [[ "$SKIP_COLLECT" == "1" ]]; then
+  if [[ ! -d "$ROOT/tmp/grpo_rollouts_8xh100" ]] || ! compgen -G "$ROOT/tmp/grpo_rollouts_8xh100"/r*/groups*.jsonl >/dev/null; then
+    log "ERROR: SKIP_COLLECT=1 but no groups*.jsonl under $ROOT/tmp/grpo_rollouts_8xh100"
+    exit 1
+  fi
+  collect_ok=1
+  log "⏭️  [STAGE 2-3/5] Skipping plan+collect. Reusing rollouts under $ROOT/tmp/grpo_rollouts_8xh100"
+else
+log "🚀 [STAGE 2/5] Planning GRPO leverage shards..."
 KING_SUMMARY="$KING_DIR/real_eval_results.json"
 
 if [[ ! -f "$KING_SUMMARY" ]]; then
@@ -280,8 +329,8 @@ else
     --suites "libero_spatial_swap,libero_goal_swap,libero_10_swap" \
     --group-size "$GROUP_SIZE" \
     --budget-rollouts "$BUDGET_ROLLOUTS" \
-    --top-k 10 \
-    --max-trials 20 \
+    --top-k "$PLAN_TOP_K" \
+    --max-trials "$PLAN_MAX_TRIALS" \
     --json-out "$PLAN_JSON" 2>&1 | tee -a "$LOG"
   plan_status=${PIPESTATUS[0]}
   set -e
@@ -291,8 +340,8 @@ else
       --suites "libero_spatial_swap,libero_goal_swap,libero_10_swap" \
       --group-size "$GROUP_SIZE" \
       --budget-rollouts "$BUDGET_ROLLOUTS" \
-      --top-k 10 \
-      --max-trials 20 \
+      --top-k "$PLAN_TOP_K" \
+      --max-trials "$PLAN_MAX_TRIALS" \
       --format shards > "$PLAN_FILE"
   else
     log "WARNING: planner failed (exit $plan_status). Falling back to a dummy plan."
@@ -334,10 +383,6 @@ cat "$PLAN_FILE" | tee -a "$LOG"
 
 # ── STAGE 3: Parallel GRPO Rollout Collection ────────────────────────────────
 log "🚀 [STAGE 3/5] Starting parallelized GRPO rollout collection..."
-ROLLOUTS_DIR="$ROOT/tmp/grpo_rollouts_8xh100/r1"
-REPO_ID="local/libero_pro_grpo_frontier_8xh100"
-EXTRA_REPO_ARGS=(--extra-repo-id "$REPO_ID" --extra-weight 4.0)
-collect_ok=0
 
 export GROUP_SIZE COLLECT_MAX_BATCH NUM_GPUS
 set +e
@@ -361,16 +406,18 @@ else
     exit 1
   fi
 fi
+fi  # SKIP_COLLECT
 
 # ── STAGE 4: Build the LeRobot Dataset ───────────────────────────────────────
 if [[ "$collect_ok" -eq 1 ]]; then
   log "🚀 [STAGE 4/5] Building advantage-filtered LeRobot dataset..."
+  log "  max-episodes=$BUILD_MAX_EPISODES max-copies=$BUILD_MAX_COPIES"
   set +e
   "$SERVER_PY" -u "$ROOT/grpo_build_dataset.py" \
     --rollout-dir "$ROOT/tmp/grpo_rollouts_8xh100" \
     --repo-id "$REPO_ID" \
-    --max-episodes 0 \
-    --max-copies 4 \
+    --max-episodes "$BUILD_MAX_EPISODES" \
+    --max-copies "$BUILD_MAX_COPIES" \
     --prune-converted 2>&1 | tee -a "$LOG"
   build_status=${PIPESTATUS[0]}
   set -e

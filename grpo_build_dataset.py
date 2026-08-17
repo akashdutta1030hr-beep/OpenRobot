@@ -218,8 +218,8 @@ def main():
             "state": {"dtype": "float32", "shape": (8,), "names": ["state"]},
             "actions": {"dtype": "float32", "shape": (7,), "names": ["actions"]},
         },
-        image_writer_threads=4,
-        image_writer_processes=1,
+        image_writer_threads=8,
+        image_writer_processes=2,
     )
 
     # Recipe 5+4: SUCCESS-BC base + extra weight for positive GRPO advantage.

@@ -60,6 +60,85 @@ log "Plan file:         $PLAN"
 log "Group size:        $GROUP_SIZE"
 log "Init offset:       $INIT_OFFSET"
 
+# Host may only ship Mesa's EGL ICD (1 device). Point glvnd at a local NVIDIA
+# ICD so MUJOCO_EGL_DEVICE_ID=0..N-1 actually maps onto the H100/H200s.
+EGL_VENDOR_DIR="$ROOT/tmp/egl_vendor.d"
+mkdir -p "$EGL_VENDOR_DIR"
+cat > "$EGL_VENDOR_DIR/10_nvidia.json" <<'EOF'
+{
+    "file_format_version" : "1.0.0",
+    "ICD" : {
+        "library_path" : "libEGL_nvidia.so.0"
+    }
+}
+EOF
+if [[ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]]; then
+  cp -f /usr/share/glvnd/egl_vendor.d/50_mesa.json "$EGL_VENDOR_DIR/50_mesa.json"
+fi
+export __EGL_VENDOR_LIBRARY_DIRS="$EGL_VENDOR_DIR"
+
+# LIBERO-PRO's __init__ prompts interactively (and races on mkdir) when
+# config.yaml is missing. Seed it once before launching parallel shards.
+log "Preparing LIBERO-Pro config + swap BDDL/init assets..."
+"$SERVER_PY" - <<'PY' 2>&1 | tee -a "$LOG"
+from pathlib import Path
+
+pro_cache = Path.home() / ".cache/libero_pro"
+repo = Path("/root/OpenRobot/openroboto-evaluation/third_party/LIBERO-PRO/libero/libero")
+hf = pro_cache / "hf"
+need = ["libero_10_swap", "libero_goal_swap", "libero_spatial_swap"]
+missing = [
+    s for s in need
+    if not (repo / "bddl_files" / s).is_dir() and not (hf / "bddl_files" / s).is_dir()
+]
+if missing:
+    from huggingface_hub import snapshot_download
+    print("Downloading zhouxueyang/LIBERO-Pro for", missing, flush=True)
+    snapshot_download(
+        repo_id="zhouxueyang/LIBERO-Pro",
+        repo_type="dataset",
+        local_dir=str(hf),
+    )
+
+for name in ("bddl_files", "init_files"):
+    root = pro_cache / name
+    root.mkdir(parents=True, exist_ok=True)
+    for entry in list(root.iterdir()):
+        if entry.is_symlink():
+            entry.unlink()
+    for src in (repo / name, hf / name):
+        if not src.is_dir():
+            continue
+        for suite_dir in src.iterdir():
+            if not suite_dir.is_dir():
+                continue
+            link = root / suite_dir.name
+            if link.is_symlink():
+                link.unlink()
+            if not link.exists():
+                link.symlink_to(suite_dir)
+
+cfg = pro_cache / "config"
+cfg.mkdir(parents=True, exist_ok=True)
+datasets = pro_cache / "datasets"
+datasets.mkdir(parents=True, exist_ok=True)
+(cfg / "config.yaml").write_text(
+    f"assets: {repo / 'assets'}\n"
+    f"bddl_files: {pro_cache / 'bddl_files'}\n"
+    f"benchmark_root: {repo}\n"
+    f"datasets: {datasets}\n"
+    f"init_states: {pro_cache / 'init_files'}\n"
+)
+for s in need:
+    print(
+        s,
+        "bddl", (pro_cache / "bddl_files" / s).is_dir(),
+        "init", (pro_cache / "init_files" / s).is_dir(),
+        flush=True,
+    )
+print("config", cfg / "config.yaml", flush=True)
+PY
+
 log "Cleaning up previous policy servers..."
 pkill -9 -f 'serve_policy_batched.py --port 900' || true
 sleep 2
@@ -127,8 +206,13 @@ while IFS='|' read -r suite task_id trials; do
 
   log "  shard $tag: $suite t$task_id trials=$trials on port :$port (GPU $gpu)"
 
+  # Do not set CUDA_VISIBLE_DEVICES on clients: robosuite then requires
+  # MUJOCO_EGL_DEVICE_ID ∈ CUDA_VISIBLE_DEVICES as a string substring, which
+  # fights single-GPU remapping. With the local NVIDIA EGL ICD above, pin the
+  # physical EGL device directly.
   PYTHONPATH="$LIBERO_PRO${PYTHONPATH:+:$PYTHONPATH}" \
   LIBERO_CONFIG_PATH="$LIBERO_PRO_CFG" \
+  __EGL_VENDOR_LIBRARY_DIRS="$EGL_VENDOR_DIR" \
   MUJOCO_EGL_DEVICE_ID="$gpu" \
   "$CLIENT_PY" "$ROOT/grpo_collect_groups.py" \
     --host 127.0.0.1 --port "$port" \

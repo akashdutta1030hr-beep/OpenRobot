@@ -51,6 +51,20 @@ unset TORCH_LOGS 2>/dev/null || true
 export PIPELINE_SMOKE="${PIPELINE_SMOKE:-0}"
 export PIPELINE_PROFILE="${PIPELINE_PROFILE:-h100}"
 export PIPELINE_SFT_MODE="${PIPELINE_SFT_MODE:-lora}"
+export SKIP_SFT="${SKIP_SFT:-0}"
+export PIPELINE_FROM="${PIPELINE_FROM:-}"
+# Fast <2h GRPO recipe overrides (optional).
+export GROUP_SIZE_OVERRIDE="${GROUP_SIZE_OVERRIDE:-}"
+export BUDGET_ROLLOUTS_OVERRIDE="${BUDGET_ROLLOUTS_OVERRIDE:-}"
+export GRPO_STEPS_OVERRIDE="${GRPO_STEPS_OVERRIDE:-}"
+export GRPO_WARMUP_OVERRIDE="${GRPO_WARMUP_OVERRIDE:-}"
+export GRPO_CKPT_STEPS_OVERRIDE="${GRPO_CKPT_STEPS_OVERRIDE:-}"
+export PLAN_TOP_K="${PLAN_TOP_K:-}"
+export PLAN_MAX_TRIALS="${PLAN_MAX_TRIALS:-}"
+export BUILD_MAX_EPISODES="${BUILD_MAX_EPISODES:-}"
+export BUILD_MAX_COPIES="${BUILD_MAX_COPIES:-}"
+export EXTRA_REPO_WEIGHT="${EXTRA_REPO_WEIGHT:-}"
+export SKIP_COLLECT="${SKIP_COLLECT:-}"
 mkdir -p "$ROOT/logs" "$ROOT/tmp"
 
 chmod +x "$ROOT/run_pipeline_8xh100.sh" "$ROOT/collect_grpo_8xh100.sh"
@@ -58,6 +72,12 @@ chmod +x "$ROOT/run_pipeline_8xh100.sh" "$ROOT/collect_grpo_8xh100.sh"
 "$PM2_BIN" delete pipeline_8xh100 2>/dev/null || true
 
 echo "🚀 Launching SFT + GRPO master pipeline under PM2..."
+if [[ "$SKIP_SFT" == "1" || "$PIPELINE_FROM" == "collect" || "$PIPELINE_FROM" == "plan" || "$PIPELINE_FROM" == "grpo" ]]; then
+  echo "   SKIP_SFT=1 — resuming from GRPO planning/collection with existing SFT checkpoint."
+fi
+if [[ -n "${BUDGET_ROLLOUTS_OVERRIDE:-}" || -n "${GRPO_STEPS_OVERRIDE:-}" || -n "${GROUP_SIZE_OVERRIDE:-}" ]]; then
+  echo "   Fast overrides: GROUP_SIZE=${GROUP_SIZE_OVERRIDE:-default} BUDGET=${BUDGET_ROLLOUTS_OVERRIDE:-default} GRPO_STEPS=${GRPO_STEPS_OVERRIDE:-default} TOP_K=${PLAN_TOP_K:-default} MAX_TRIALS=${PLAN_MAX_TRIALS:-default}"
+fi
 "$PM2_BIN" start "$ROOT/run_pipeline_8xh100.sh" \
   --name pipeline_8xh100 \
   --interpreter bash \
@@ -79,5 +99,7 @@ echo "On H100/H200: DDP LoRA Stage 1 (r=16) → merge → GRPO. Full SFT: PIPELI
 echo "Force smoke:   PIPELINE_SMOKE=1 ./start_pm2_pipeline_8xh100.sh"
 echo "Force full SFT: PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 PIPELINE_SFT_MODE=full ./start_pm2_pipeline_8xh100.sh"
 echo "Force LoRA:    PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 PIPELINE_SFT_MODE=lora ./start_pm2_pipeline_8xh100.sh"
+echo "Resume GRPO:   SKIP_SFT=1 ./start_pm2_pipeline_8xh100.sh"
+echo "Fast <2h:      SKIP_SFT=1 GROUP_SIZE_OVERRIDE=8 BUDGET_ROLLOUTS_OVERRIDE=800 PLAN_TOP_K=6 PLAN_MAX_TRIALS=8 GRPO_STEPS_OVERRIDE=500 ./start_pm2_pipeline_8xh100.sh"
 echo "Logs:          pm2 logs pipeline_8xh100"
 echo "--------------------------------------------------------"
