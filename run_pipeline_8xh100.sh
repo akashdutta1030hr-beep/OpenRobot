@@ -116,19 +116,11 @@ SFT_WORKERS=4
 GRPO_WORKERS=4
 
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  # Hopper working recipe (validated ~3.2s/step @ BS=64, ~114GB):
-  #   DDP + bf16 + fused AdamW + TF32 + pin/prefetch + mem-efficient SDPA
-  #   Dual-stream layer ckpt ON in gemma (VRAM); PI0 embed ckpt OFF via flag.
-  # Do NOT use --fp8/--compile here: torchao FP8 without compile is slower than
-  # bf16, and torch.compile + AC crashes Dynamo (BackendCompilerFailed).
-  SFT_OFFLOAD=(--ddp --no-grad-checkpointing)
+  # Hopper Stage 1 default: DDP LoRA (r=16/α=32) → merge to full model.safetensors.
+  # Stages 3–5 stay full-weight. Rollback: PIPELINE_SFT_MODE=full (10k full SFT).
+  # Do NOT use --fp8/--compile: eager FP8 slower; compile + AC crashes Dynamo.
+  PIPELINE_SFT_MODE="${PIPELINE_SFT_MODE:-lora}"
   GRPO_OFFLOAD=(--ddp --no-grad-checkpointing)
-  SFT_STEPS=10000
-  SFT_WARMUP=1000
-  SFT_LR=1.6e-4
-  SFT_BS="${SFT_BS_OVERRIDE:-64}"
-  SFT_WORKERS=8
-  SFT_CKPT_STEPS=2000
   GRPO_STEPS=1000
   GRPO_WARMUP=100
   GRPO_LR=3e-5
@@ -138,12 +130,33 @@ if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
   COLLECT_MAX_BATCH=6
   GROUP_SIZE=16
   BUDGET_ROLLOUTS=2400
+  if [[ "$PIPELINE_SFT_MODE" == "full" ]]; then
+    SFT_OFFLOAD=(--ddp --no-grad-checkpointing)
+    SFT_STEPS=10000
+    SFT_WARMUP=1000
+    SFT_LR=1.6e-4
+    SFT_BS="${SFT_BS_OVERRIDE:-64}"
+    SFT_WORKERS=8
+    SFT_CKPT_STEPS=2000
+  else
+    SFT_OFFLOAD=(--ddp --lora --no-grad-checkpointing --lora-r 16 --lora-alpha 32 --lora-dropout 0.05 --lora-scope lm_expert)
+    SFT_STEPS=2000
+    SFT_WARMUP=150
+    SFT_LR=2e-4
+    SFT_BS="${SFT_BS_OVERRIDE:-32}"
+    SFT_WORKERS=8
+    SFT_CKPT_STEPS=500
+  fi
   if [[ "$num_gpus" -lt 8 ]]; then
-    SFT_BS="${SFT_BS_OVERRIDE:-48}"
+    if [[ "$PIPELINE_SFT_MODE" == "full" ]]; then
+      SFT_BS="${SFT_BS_OVERRIDE:-48}"
+    else
+      SFT_BS="${SFT_BS_OVERRIDE:-16}"
+    fi
     GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
     SFT_WORKERS=4
     GRPO_WORKERS=4
-    log "Hopper single/few-GPU: DDP+bf16 SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+    log "Hopper single/few-GPU: SFT_MODE=$PIPELINE_SFT_MODE SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
   fi
 else
   # 24GB cards: FSDP2 leaf-shard + CPU offload so Adam states leave the GPU.
@@ -207,13 +220,17 @@ from fine_tune_real_v1 import ensure_libero_dataset_cached
 ensure_libero_dataset_cached()
 PY
 
-# ── STAGE 1: Full-Parameter SFT ──────────────────────────────────────────────
+# ── STAGE 1: SFT (LoRA default on Hopper; full FT via PIPELINE_SFT_MODE=full) ─
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  log "Hopper profile: DDP + bf16 + fused AdamW + hybrid ckpt (no FP8/compile). SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+  log "Hopper profile: SFT_MODE=${PIPELINE_SFT_MODE:-lora} DDP+bf16 SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS (no FP8/compile)"
 elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
   log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
 fi
-log "🚀 [STAGE 1/5] Starting Full-Parameter SFT on ${NUM_GPUS} GPU(s)..."
+if [[ "${PIPELINE_SFT_MODE:-}" == "full" ]] || [[ "$PIPELINE_PROFILE" != "h100" ]]; then
+  log "🚀 [STAGE 1/5] Starting Full-Parameter SFT on ${NUM_GPUS} GPU(s)..."
+else
+  log "🚀 [STAGE 1/5] Starting DDP LoRA SFT on ${NUM_GPUS} GPU(s)..."
+fi
 SFT_SAVE_DIR="$ROOT/tmp/pi05-sft-king-8xh100"
 
 run_torch "$ROOT/logs/sft_training.log" \

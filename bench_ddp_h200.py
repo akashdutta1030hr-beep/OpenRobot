@@ -96,7 +96,7 @@ def main():
     train_cfg = _config.get_config("pi05_libero")
     model_cfg = train_cfg.model
 
-    model = load_and_wrap_pi0(
+    model, _ = load_and_wrap_pi0(
         lambda: pi0_pytorch.PI0Pytorch(model_cfg),
         os.path.join(args.base_dir, "model.safetensors"),
         local_rank,

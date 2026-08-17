@@ -233,8 +233,18 @@ def load_and_wrap_pi0(
     cpu_offload: bool,
     ddp: bool = False,
     fp8: bool = False,
+    lora: bool = False,
+    lora_r: int = 16,
+    lora_alpha: int = 32,
+    lora_dropout: float = 0.05,
+    lora_scope: str = "lm_expert",
 ):
-    """Instantiate on CPU, load weights, then shard (FSDP) or replicate (DDP)."""
+    """Instantiate on CPU, load weights, then shard (FSDP) or replicate (DDP).
+
+    When ``lora=True``, PEFT adapters are injected and non-adapter params are
+    frozen **before** wrap. LoRA is DDP-only (Hopper); FSDP + PEFT is rejected.
+    Returns ``(model, trainable_params)`` — trainable_params is None unless LoRA.
+    """
     from train_optim import apply_sdpa_patches, set_sdpa_attention
 
     apply_sdpa_patches()
@@ -246,8 +256,27 @@ def load_and_wrap_pi0(
             + (f" unexpected[:3]={unexpected[:3]}" if unexpected else "")
             + (f" missing[:3]={missing[:3]}" if missing else "")
         )
-    for param in model.parameters():
-        param.requires_grad = trainable
+
+    trainable_params = None
+    if lora:
+        if not ddp:
+            raise SystemExit("LoRA Stage 1 requires --ddp (FSDP + PEFT is unsupported)")
+        if cpu_offload:
+            raise SystemExit("LoRA Stage 1 does not support --cpu-offload")
+        if not trainable:
+            raise SystemExit("LoRA requires trainable=True")
+        from fine_tune_lora_v1 import apply_lora, freeze_non_adapter_params
+
+        if lora_alpha <= 0:
+            lora_alpha = 2 * lora_r
+        model = apply_lora(
+            model, r=lora_r, alpha=lora_alpha, dropout=lora_dropout, scope=lora_scope
+        )
+        trainable_params = freeze_non_adapter_params(model)
+    else:
+        for param in model.parameters():
+            param.requires_grad = trainable
+
     if not trainable:
         model.eval()
     set_sdpa_attention(model)
@@ -257,10 +286,14 @@ def load_and_wrap_pi0(
         # checkpoint recomputes mix plain Tensors with DTensor weights.
         model.gradient_checkpointing_enable()
     if ddp:
-        return wrap_pi0_ddp(model, local_rank, fp8=fp8, use_ddp=trainable)
+        wrapped = wrap_pi0_ddp(model, local_rank, fp8=fp8, use_ddp=trainable)
+        if trainable_params is not None:
+            # Re-bind to wrapped module params (same storage, DDP-safe handles).
+            trainable_params = [p for p in wrapped.parameters() if p.requires_grad]
+        return wrapped, trainable_params
     if fp8:
         print("   -> FP8 requested without --ddp; Hopper FP8 path is DDP-only, ignoring FP8")
-    return wrap_pi0_fsdp(model, local_rank, cpu_offload=cpu_offload)
+    return wrap_pi0_fsdp(model, local_rank, cpu_offload=cpu_offload), trainable_params
 
 
 def clip_pi0_grad_norm(model, max_norm: float):

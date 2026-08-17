@@ -268,7 +268,7 @@ def main():
 
     if rank == 0:
         print(f"\n🔥 Loading active + frozen reference models, then wrapping {'DDP' if args.ddp else 'FSDP'}...")
-    model = load_and_wrap_pi0(
+    model, _ = load_and_wrap_pi0(
         lambda: PI0PytorchVT(model_cfg),
         os.path.join(args.base_dir, "model.safetensors"),
         local_rank,
@@ -278,7 +278,7 @@ def main():
         ddp=args.ddp,
         fp8=args.fp8,
     )
-    ref_model = load_and_wrap_pi0(
+    ref_model, _ = load_and_wrap_pi0(
         lambda: PI0PytorchVT(model_cfg),
         os.path.join(args.ref_dir, "model.safetensors"),
         local_rank,

@@ -290,7 +290,19 @@ def apply_lora(model: torch.nn.Module, *, r: int, alpha: int, dropout: float, sc
     print(f"   -> Injecting LoRA r={r} alpha={alpha} dropout={dropout}")
     print(f"   -> target Linear modules: {len(targets)} (scope={scope})")
     print(f"   -> sample targets: {targets[:3]}")
-    model = inject_adapter_in_model(cfg, model, adapter_name="default")
+    # PEFT's get_model_config() expects a Mapping / HF config with .get / to_dict.
+    # PI0Pytorch.config is a Pi0Config dataclass — temporarily replace for inject.
+    orig_config = getattr(model, "config", None)
+    if orig_config is not None and not hasattr(orig_config, "get") and not hasattr(orig_config, "to_dict"):
+        model.config = {
+            "model_type": type(orig_config).__name__,
+            "tie_word_embeddings": False,
+        }
+    try:
+        model = inject_adapter_in_model(cfg, model, adapter_name="default")
+    finally:
+        if orig_config is not None:
+            model.config = orig_config
     return model
 
 
