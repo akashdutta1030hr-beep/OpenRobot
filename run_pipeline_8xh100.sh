@@ -112,10 +112,12 @@ SFT_WORKERS=4
 GRPO_WORKERS=4
 
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  # Hopper (H100/H200): full replica fits, so DDP skips FSDP all-gathers.
-  # FP8 Linear GEMMs via Transformer Engine. Fused AdamW + activation checkpointing.
-  SFT_OFFLOAD=(--ddp --fp8)
-  GRPO_OFFLOAD=(--ddp --fp8)
+  # Hopper (H100/H200): full replica fits → DDP (no FSDP all-gathers).
+  # Bench on 8xH200 @ BS=64: bf16 + no checkpointing ≈ 3.2 s/step (159 samp/s);
+  # eager FP8 (torchao/scaled_mm) was 30–40% slower; torch.compile not yet stable
+  # on this PI0 dual-stream graph. Fused AdamW + SDPA + TF32 stay on.
+  SFT_OFFLOAD=(--ddp --no-grad-checkpointing)
+  GRPO_OFFLOAD=(--ddp --no-grad-checkpointing)
   SFT_STEPS=10000
   SFT_WARMUP=1000
   SFT_LR=1.6e-4
@@ -132,13 +134,12 @@ if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
   GROUP_SIZE=16
   BUDGET_ROLLOUTS=2400
   if [[ "$num_gpus" -lt 8 ]]; then
-    # Single H200 still holds the replica; shrink local batch vs 8xH100 FSDP
-    # so activations + Adam (~50GB) stay inside 141GB with checkpointing.
+    # Single H200 still holds the replica; shrink local batch vs 8-GPU recipe.
     SFT_BS="${SFT_BS_OVERRIDE:-48}"
     GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
     SFT_WORKERS=4
     GRPO_WORKERS=4
-    log "Hopper single/few-GPU: DDP+FP8 with SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+    log "Hopper single/few-GPU: DDP+no-ckpt with SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
   fi
 else
   # 24GB cards: FSDP2 leaf-shard + CPU offload so Adam states leave the GPU.
@@ -204,7 +205,7 @@ PY
 
 # ── STAGE 1: Full-Parameter SFT ──────────────────────────────────────────────
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  log "Hopper profile: DDP replica + FP8 Linear GEMMs (fused AdamW, grad checkpointing)."
+  log "Hopper profile: DDP replica + no activation checkpointing (fused AdamW, SDPA, TF32)."
 elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
   log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
 fi

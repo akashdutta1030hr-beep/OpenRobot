@@ -38,6 +38,13 @@ export OPENPI_DISABLE_TORCH_COMPILE="${OPENPI_DISABLE_TORCH_COMPILE:-1}"
 export TOKENIZERS_PARALLELISM="${TOKENIZERS_PARALLELISM:-false}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 export PYTHONUNBUFFERED=1
+# Hopper DDP defaults (NVSwitch node): static graph + large buckets, no buffer broadcast.
+export OPENPI_DDP_STATIC_GRAPH="${OPENPI_DDP_STATIC_GRAPH:-1}"
+export OPENPI_DDP_FIND_UNUSED="${OPENPI_DDP_FIND_UNUSED:-0}"
+export OPENPI_DDP_BUCKET_MB="${OPENPI_DDP_BUCKET_MB:-256}"
+export OPENPI_DDP_BROADCAST_BUFFERS="${OPENPI_DDP_BROADCAST_BUFFERS:-0}"
+export PIPELINE_SMOKE="${PIPELINE_SMOKE:-0}"
+export PIPELINE_PROFILE="${PIPELINE_PROFILE:-h100}"
 
 chmod +x "$ROOT/run_pipeline_8xh100.sh" "$ROOT/collect_grpo_8xh100.sh"
 
@@ -61,7 +68,8 @@ echo "Status:"
 echo "  pm2 status"
 echo "--------------------------------------------------------"
 echo "On 2x3090 this auto-runs a short smoke recipe (CPU offload, few steps)."
-echo "On H100/H200 it runs DDP + FP8 (full replica, Linear GEMMs in FP8)."
+echo "On H100/H200 it runs DDP + no-grad-checkpointing (full replica, bf16)."
 echo "Force smoke:   PIPELINE_SMOKE=1 ./start_pm2_pipeline_8xh100.sh"
 echo "Force full:    PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 ./start_pm2_pipeline_8xh100.sh"
+echo "Logs:          pm2 logs pipeline_8xh100"
 echo "--------------------------------------------------------"

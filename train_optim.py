@@ -119,12 +119,19 @@ def make_adamw(params, *, lr: float, weight_decay: float, cpu_offload: bool):
 
 
 def maybe_compile(model, *, enabled: bool, rank: int = 0, fp8: bool = False):
-    """torch.compile the training module. Safe no-op if compile is unavailable."""
+    """torch.compile the training module. Safe no-op if compile is unavailable.
+
+    Must be called after enable_fp8 so the chosen backend is known. Transformer
+    Engine's Linear carries its own autograd + fp8 autocast and does not survive
+    tracing; torchao's Float8Linear is the opposite — it only reaches parity with
+    bf16 once compiled, because that is what fuses the scale/cast ops and hoists
+    the weight cast out of the step.
+    """
     if not enabled:
         return model
-    if fp8:
+    if fp8 and _FP8_BACKEND == "te":
         if rank == 0:
-            print("   -> torch.compile skipped (incompatible with FP8 Linear swap)")
+            print("   -> torch.compile skipped (Transformer Engine Linear is not traceable)")
         return model
     mode = os.environ.get("OPENPI_COMPILE_MODE", "default")
     try:
@@ -358,6 +365,18 @@ def _try_enable_fp8_torchao(model, *, rank: int = 0) -> int:
     return converted
 
 
+_FP8_BACKENDS = {
+    "te": _try_enable_fp8_te,
+    "torchao": _try_enable_fp8_torchao,
+    "scaled_mm": _try_enable_fp8_scaled_mm,
+}
+
+# Transformer Engine and torchao both keep the backward GEMM in FP8/bf16. The
+# scaled_mm path recomputes grad_x / grad_w in fp32, so it is a throughput
+# regression against plain bf16 and is only used when nothing else builds.
+_FP8_ORDER = ("te", "torchao", "scaled_mm")
+
+
 def enable_fp8(model, *, rank: int = 0) -> str | None:
     """Convert Linear matmuls to FP8 on Hopper. AdaRMS / loss stay in higher precision."""
     global _FP8_BACKEND
@@ -366,13 +385,23 @@ def enable_fp8(model, *, rank: int = 0) -> str | None:
             cap = torch.cuda.get_device_capability() if torch.cuda.is_available() else None
             print(f"   -> FP8 skipped (need sm90+ Hopper/Blackwell, got {cap})")
         return None
+
+    forced = os.environ.get("OPENPI_FP8_BACKEND", "").strip().lower()
+    if forced in ("none", "off", "0"):
+        if rank == 0:
+            print("   -> FP8 disabled by OPENPI_FP8_BACKEND")
+        return None
+    if forced and forced not in _FP8_BACKENDS:
+        raise ValueError(f"OPENPI_FP8_BACKEND={forced!r} not in {sorted(_FP8_BACKENDS)} or 'none'")
+    order = (forced,) if forced else _FP8_ORDER
+
     errors = []
-    for fn in (_try_enable_fp8_te, _try_enable_fp8_scaled_mm, _try_enable_fp8_torchao):
+    for name in order:
         try:
-            fn(model, rank=rank)
+            _FP8_BACKENDS[name](model, rank=rank)
             return _FP8_BACKEND
         except Exception as exc:
-            errors.append(f"{fn.__name__}: {exc}")
+            errors.append(f"{name}: {exc}")
     if rank == 0:
         print("   -> FP8 enable failed: " + " | ".join(errors))
     _FP8_BACKEND = None

@@ -87,12 +87,43 @@ def wrap_pi0_fsdp(model, local_rank, *, cpu_offload: bool = False):
     return _wrap_pi0_fsdp1_unit(model, local_rank)
 
 
-def wrap_pi0_ddp(model, local_rank, *, fp8: bool = False, use_ddp: bool = True):
-    """Replicate PI0 on Hopper. H100/H200 can hold a full 4.1B replica + Adam.
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 
-    FP8 (Transformer Engine Linear) is applied after the GPU move and before
-    DDP so delayed-scaling amax buffers live on CUDA. Frozen reference models
-    set use_ddp=False (no grads to allreduce).
+
+def ddp_tuning() -> dict:
+    """DDP knobs, tuned for a single NVLink/NVSwitch node.
+
+    static_graph subsumes find_unused_parameters for a graph whose used/unused
+    parameter set is fixed, and is what makes activation checkpointing legal
+    under DDP. Keeping find_unused_parameters off avoids re-walking the autograd
+    graph on every step.
+
+    Gradient buckets default well above the 25 MB PyTorch default: a 3.6B replica
+    would otherwise need ~290 allreduces per step, and launch overhead dominates
+    when the fabric is 450+ GB/s NVLink.
+
+    Buffers (rotary inv_freq, FP8 scales) are rank-identical after loading the
+    same safetensors, or are backend-private, so per-step broadcast is dropped.
+    """
+    return {
+        "bucket_cap_mb": int(os.environ.get("OPENPI_DDP_BUCKET_MB", "256")),
+        "static_graph": _env_flag("OPENPI_DDP_STATIC_GRAPH", True),
+        "find_unused_parameters": _env_flag("OPENPI_DDP_FIND_UNUSED", False),
+        "broadcast_buffers": _env_flag("OPENPI_DDP_BROADCAST_BUFFERS", False),
+        "gradient_as_bucket_view": True,
+    }
+
+
+def wrap_pi0_ddp(model, local_rank, *, fp8: bool = False, use_ddp: bool = True):
+    """Replicate PI0 on Hopper. H100/H200 can hold a full 3.6B replica + Adam.
+
+    FP8 (Transformer Engine / torchao Linear) is applied after the GPU move and
+    before DDP so delayed-scaling amax buffers live on CUDA. Frozen reference
+    models set use_ddp=False (no grads to allreduce).
     """
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
@@ -104,15 +135,13 @@ def wrap_pi0_ddp(model, local_rank, *, fp8: bool = False, use_ddp: bool = True):
         rank = dist.get_rank() if dist.is_initialized() else 0
         enable_fp8(model, rank=rank)
     if use_ddp:
-        model = DDP(
-            model,
-            device_ids=[local_rank],
-            output_device=local_rank,
-            broadcast_buffers=not fp8,
-            gradient_as_bucket_view=True,
-            find_unused_parameters=True,
-            static_graph=False,
-        )
+        tuning = ddp_tuning()
+        if dist.is_initialized() and dist.get_rank() == 0:
+            print(
+                "   -> DDP "
+                + " ".join(f"{k}={v}" for k, v in sorted(tuning.items()))
+            )
+        model = DDP(model, device_ids=[local_rank], output_device=local_rank, **tuning)
     torch.cuda.empty_cache()
     return model
 
