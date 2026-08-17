@@ -209,7 +209,7 @@ PY
 
 # ── STAGE 1: Full-Parameter SFT ──────────────────────────────────────────────
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  log "Hopper profile: nanochrono stack (DDP + torchao FP8 + compile + fused AdamW; SDPA not FA2). SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+  log "Hopper profile: DDP + bf16 + fused AdamW + hybrid ckpt (no FP8/compile). SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
 elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
   log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
 fi
