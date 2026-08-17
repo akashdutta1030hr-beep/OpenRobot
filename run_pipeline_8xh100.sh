@@ -112,34 +112,32 @@ SFT_WORKERS=4
 GRPO_WORKERS=4
 
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  # Hopper (H100/H200): full replica fits → DDP (no FSDP all-gathers).
-  # Bench on 8xH200 @ BS=64: bf16 + no checkpointing ≈ 3.2 s/step (159 samp/s);
-  # eager FP8 (torchao/scaled_mm) was 30–40% slower; torch.compile not yet stable
-  # on this PI0 dual-stream graph. Fused AdamW + SDPA + TF32 stay on.
+  # Hopper (H100/H200): DDP full replica, bf16 (no FP8). Activation checkpointing
+  # OFF end-to-end (OpenPI no longer force-enables it in the dual-stream loop).
+  # BS=64 no-ckpt OOMs (~137GB); BS=40 leaves headroom on 143GB H200.
   SFT_OFFLOAD=(--ddp --no-grad-checkpointing)
   GRPO_OFFLOAD=(--ddp --no-grad-checkpointing)
   SFT_STEPS=10000
   SFT_WARMUP=1000
   SFT_LR=1.6e-4
-  SFT_BS=64
+  SFT_BS="${SFT_BS_OVERRIDE:-40}"
   SFT_WORKERS=8
   SFT_CKPT_STEPS=2000
   GRPO_STEPS=1000
   GRPO_WARMUP=100
   GRPO_LR=3e-5
-  GRPO_BS=24
+  GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
   GRPO_WORKERS=8
   GRPO_CKPT_STEPS=500
   COLLECT_MAX_BATCH=6
   GROUP_SIZE=16
   BUDGET_ROLLOUTS=2400
   if [[ "$num_gpus" -lt 8 ]]; then
-    # Single H200 still holds the replica; shrink local batch vs 8-GPU recipe.
-    SFT_BS="${SFT_BS_OVERRIDE:-48}"
-    GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
+    SFT_BS="${SFT_BS_OVERRIDE:-32}"
+    GRPO_BS="${GRPO_BS_OVERRIDE:-12}"
     SFT_WORKERS=4
     GRPO_WORKERS=4
-    log "Hopper single/few-GPU: DDP+no-ckpt with SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+    log "Hopper single/few-GPU: DDP+bf16+no-ckpt SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
   fi
 else
   # 24GB cards: FSDP2 leaf-shard + CPU offload so Adam states leave the GPU.
@@ -205,7 +203,7 @@ PY
 
 # ── STAGE 1: Full-Parameter SFT ──────────────────────────────────────────────
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  log "Hopper profile: DDP replica + no activation checkpointing (fused AdamW, SDPA, TF32)."
+  log "Hopper profile: DDP + bf16 + no activation checkpointing (fused AdamW, SDPA, TF32). SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
 elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
   log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
 fi
