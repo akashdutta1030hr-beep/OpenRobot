@@ -155,7 +155,7 @@ def main():
         print(f"   LR:               {args.lr} (warmup {args.warmup_steps})")
         print(f"   Grad checkpoint:  {not args.no_grad_checkpointing}")
         print(f"   CPU offload:      {args.cpu_offload and not args.ddp}")
-        print(f"   torch.compile:    {args.compile and not args.fp8}")
+        print(f"   torch.compile:    {args.compile}")
         print(f"   Base checkpoint:  {args.base_dir}")
         print(f"   Save dir:         {args.save_dir}")
         print("=" * 80)

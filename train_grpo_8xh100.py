@@ -220,7 +220,7 @@ def main():
         print(f"   KL Coefficient:   {args.kl_coeff}")
         print(f"   Grad checkpoint:  {not args.no_grad_checkpointing}")
         print(f"   CPU offload:      {args.cpu_offload and not args.ddp}")
-        print(f"   torch.compile:    {args.compile and not args.fp8}")
+        print(f"   torch.compile:    {args.compile}")
         print(f"   Extra repo:       {extra_repo_id or '(none — LIBERO anchor only)'}")
         print(f"   Active model:     {args.base_dir}")
         print(f"   Reference model:  {args.ref_dir}")

@@ -119,13 +119,12 @@ def make_adamw(params, *, lr: float, weight_decay: float, cpu_offload: bool):
 
 
 def maybe_compile(model, *, enabled: bool, rank: int = 0, fp8: bool = False):
-    """torch.compile the training module. Safe no-op if compile is unavailable.
+    """torch.compile after DDP (nanochrono / PyTorch DDPOptimizer ordering).
 
-    Must be called after enable_fp8 so the chosen backend is known. Transformer
-    Engine's Linear carries its own autograd + fp8 autocast and does not survive
-    tracing; torchao's Float8Linear is the opposite — it only reaches parity with
-    bf16 once compiled, because that is what fuses the scale/cast ops and hoists
-    the weight cast out of the step.
+    torchao FP8 Linear needs compile to fuse scale/cast (eager FP8 alone is a
+    regression). Transformer Engine Linear is not Inductor-traceable.
+    Match nanochrono: plain torch.compile(model) — no dynamic=True (that broke
+    the PI0 dual-stream graph in earlier smokes).
     """
     if not enabled:
         return model
@@ -135,9 +134,10 @@ def maybe_compile(model, *, enabled: bool, rank: int = 0, fp8: bool = False):
         return model
     mode = os.environ.get("OPENPI_COMPILE_MODE", "default")
     try:
-        compiled = torch.compile(model, mode=mode, fullgraph=False, dynamic=True)
+        # nanochrono: torch.compile(model) with no dynamic=True.
+        compiled = torch.compile(model, mode=mode, fullgraph=False)
         if rank == 0:
-            print(f"   -> torch.compile enabled (mode={mode})")
+            print(f"   -> torch.compile enabled (mode={mode}, after DDP)")
         return compiled
     except Exception as exc:
         if rank == 0:
@@ -371,10 +371,9 @@ _FP8_BACKENDS = {
     "scaled_mm": _try_enable_fp8_scaled_mm,
 }
 
-# Transformer Engine and torchao both keep the backward GEMM in FP8/bf16. The
-# scaled_mm path recomputes grad_x / grad_w in fp32, so it is a throughput
-# regression against plain bf16 and is only used when nothing else builds.
-_FP8_ORDER = ("te", "torchao", "scaled_mm")
+# Prefer torchao (nanochrono path): works with torch.compile on Hopper.
+# TE needs a CUDA-toolkit build; scaled_mm is an eager fallback (slower).
+_FP8_ORDER = ("torchao", "te", "scaled_mm")
 
 
 def enable_fp8(model, *, rank: int = 0) -> str | None:

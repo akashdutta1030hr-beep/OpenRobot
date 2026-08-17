@@ -26,6 +26,10 @@ export OPENPI_DISABLE_TORCH_COMPILE="${OPENPI_DISABLE_TORCH_COMPILE:-1}"
 export TOKENIZERS_PARALLELISM="${TOKENIZERS_PARALLELISM:-false}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 export PYTHONUNBUFFERED=1
+export OPENPI_FP8_BACKEND="${OPENPI_FP8_BACKEND:-torchao}"
+export OPENPI_PREFETCH_FACTOR="${OPENPI_PREFETCH_FACTOR:-4}"
+export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/root/OpenRobot/tmp/torchinductor}"
+mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
 
 if [[ -z "${HF_TOKEN:-}" && -f "$ROOT/miner_robot.yaml" ]]; then
   HF_TOKEN="$(awk '/^[[:space:]]*token:/{print $2; exit}' "$ROOT/miner_robot.yaml")"
@@ -112,32 +116,34 @@ SFT_WORKERS=4
 GRPO_WORKERS=4
 
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  # Hopper (H100/H200): DDP full replica, bf16 (no FP8). Activation checkpointing
-  # OFF end-to-end (OpenPI no longer force-enables it in the dual-stream loop).
-  # BS=64 no-ckpt OOMs (~137GB); BS=40 leaves headroom on 143GB H200.
-  SFT_OFFLOAD=(--ddp --no-grad-checkpointing)
-  GRPO_OFFLOAD=(--ddp --no-grad-checkpointing)
+  # Hopper: nanochrono-ft stack minus FlashAttention (PI0 dual-stream always
+  # passes an attn mask → FA2 rejected; keep mem-efficient SDPA).
+  #   DDP + torchao FP8 + torch.compile + fused AdamW + pin/prefetch
+  #   Dual-stream layer ckpt stays on (VRAM); PI0 embed ckpt off for throughput.
+  # BS=64 ≈ 114GB reserved (near the ~100GB H200 occupancy sweet spot).
+  SFT_OFFLOAD=(--ddp --fp8 --compile --no-grad-checkpointing)
+  GRPO_OFFLOAD=(--ddp --fp8 --compile --no-grad-checkpointing)
   SFT_STEPS=10000
   SFT_WARMUP=1000
   SFT_LR=1.6e-4
-  SFT_BS="${SFT_BS_OVERRIDE:-40}"
+  SFT_BS="${SFT_BS_OVERRIDE:-64}"
   SFT_WORKERS=8
   SFT_CKPT_STEPS=2000
   GRPO_STEPS=1000
   GRPO_WARMUP=100
   GRPO_LR=3e-5
-  GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
+  GRPO_BS="${GRPO_BS_OVERRIDE:-24}"
   GRPO_WORKERS=8
   GRPO_CKPT_STEPS=500
   COLLECT_MAX_BATCH=6
   GROUP_SIZE=16
   BUDGET_ROLLOUTS=2400
   if [[ "$num_gpus" -lt 8 ]]; then
-    SFT_BS="${SFT_BS_OVERRIDE:-32}"
-    GRPO_BS="${GRPO_BS_OVERRIDE:-12}"
+    SFT_BS="${SFT_BS_OVERRIDE:-48}"
+    GRPO_BS="${GRPO_BS_OVERRIDE:-16}"
     SFT_WORKERS=4
     GRPO_WORKERS=4
-    log "Hopper single/few-GPU: DDP+bf16+no-ckpt SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+    log "Hopper single/few-GPU: DDP+FP8+compile SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
   fi
 else
   # 24GB cards: FSDP2 leaf-shard + CPU offload so Adam states leave the GPU.
@@ -203,7 +209,7 @@ PY
 
 # ── STAGE 1: Full-Parameter SFT ──────────────────────────────────────────────
 if [[ "$PIPELINE_PROFILE" == "h100" ]]; then
-  log "Hopper profile: DDP + bf16 + no activation checkpointing (fused AdamW, SDPA, TF32). SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
+  log "Hopper profile: nanochrono stack (DDP + torchao FP8 + compile + fused AdamW; SDPA not FA2). SFT_BS=$SFT_BS GRPO_BS=$GRPO_BS"
 elif [[ ${#SFT_OFFLOAD[@]} -gt 0 ]]; then
   log "Consumer profile: FSDP CPU offload enabled (Adam states on CPU)."
 fi

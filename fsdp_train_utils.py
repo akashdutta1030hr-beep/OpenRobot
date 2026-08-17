@@ -150,6 +150,18 @@ def wrap_pi0_ddp(model, local_rank, *, fp8: bool = False, use_ddp: bool = True):
                 + " ".join(f"{k}={v}" for k, v in sorted(tuning.items()))
             )
         model = DDP(model, device_ids=[local_rank], output_device=local_rank, **tuning)
+        # nanochrono: bf16 gradient allreduce compression (free bandwidth win).
+        try:
+            from torch.distributed.algorithms.ddp_comm_hooks.default_hooks import (
+                bf16_compress_hook,
+            )
+
+            model.register_comm_hook(state=None, hook=bf16_compress_hook)
+            if dist.get_rank() == 0:
+                print("   -> DDP comm hook=bf16_compress")
+        except Exception as exc:
+            if dist.get_rank() == 0:
+                print(f"   -> DDP bf16_compress unavailable: {exc}")
     torch.cuda.empty_cache()
     return model
 
