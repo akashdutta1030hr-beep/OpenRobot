@@ -274,7 +274,7 @@ def tick() -> str:
         return "no run dir"
     stats = collect_live(run_dir)
     king = load_king()
-    need = king + 0.02
+    need = king + 0.01
     est = stats.get("estimate_score")
     rate = stats.get("live_rate")
     text = render(stats, king=king)

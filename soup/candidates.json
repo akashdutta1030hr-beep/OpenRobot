@@ -1,0 +1,95 @@
+{
+  "note": "Download plan for the weight-averaging campaign. Phase 1 is the minimum needed to run the mode-connectivity diagnostic; phase 2 is the intra-repo checkpoint series that souping actually feeds on; phase 3 adds cross-miner parents.",
+  "bar": 0.8788,
+  "king": {
+    "hf_repo": "0xjulius/pi05-LZC4rWJGrdCn",
+    "revision": "b2da1b725ed89d38a4e19b9df14f79fde9f2217e",
+    "official_score": 0.8688333332538605,
+    "per_env": {
+      "libero_10": 0.5805,
+      "libero_goal": 0.827,
+      "libero_object": 0.981,
+      "libero_object_swap": 0.972,
+      "libero_spatial": 0.9525,
+      "libero_spatial_swap": 0.9
+    },
+    "eval_seed": 4080956390
+  },
+  "candidates": [
+    {
+      "tag": "julius3-v6",
+      "phase": 1,
+      "hf_repo": "0xjulius/pi05-3cYofFKyNaP2",
+      "revision": "7d1be7a8302e211fbe684dea801352726e38f492",
+      "uploaded": "2026-08-25T06:00:45",
+      "reported_score": 0.8731,
+      "score_source": "user-reported, not on public leaderboard (failed challenge is invisible)"
+    },
+    {
+      "tag": "king",
+      "phase": 1,
+      "hf_repo": "0xjulius/pi05-LZC4rWJGrdCn",
+      "revision": "b2da1b725ed89d38a4e19b9df14f79fde9f2217e",
+      "uploaded": "2026-08-20T08:26:27",
+      "reported_score": 0.8688
+    },
+    {
+      "tag": "julius3-v5",
+      "phase": 2,
+      "hf_repo": "0xjulius/pi05-3cYofFKyNaP2",
+      "revision": "db7b62ccfc22",
+      "uploaded": "2026-08-20T13:17:58"
+    },
+    {
+      "tag": "julius3-v4",
+      "phase": 2,
+      "hf_repo": "0xjulius/pi05-3cYofFKyNaP2",
+      "revision": "f14f6355344b",
+      "uploaded": "2026-08-19T10:37:21"
+    },
+    {
+      "tag": "julius3-v3",
+      "phase": 2,
+      "hf_repo": "0xjulius/pi05-3cYofFKyNaP2",
+      "revision": "b6d90e26ce1e",
+      "uploaded": "2026-08-18T16:03:27"
+    },
+    {
+      "tag": "julius3-v2",
+      "phase": 2,
+      "hf_repo": "0xjulius/pi05-3cYofFKyNaP2",
+      "revision": "aaa2fd5491c0",
+      "uploaded": "2026-08-13T17:29:07"
+    },
+    {
+      "tag": "julius3-v1",
+      "phase": 2,
+      "hf_repo": "0xjulius/pi05-3cYofFKyNaP2",
+      "revision": "1e5e1ae891db",
+      "uploaded": "2026-08-12T15:27:13"
+    },
+    {
+      "tag": "base",
+      "phase": 3,
+      "hf_repo": "openroboto-ai/pi05-libero-pytorch",
+      "revision": "main",
+      "reported_score": 0.502917,
+      "why": "the subnet baseline everyone fine-tuned from. Needed to form task vectors tau = W_finetuned - W_base, which is what makes scaling and multi-task arithmetic well-posed rather than guesswork."
+    },
+    {
+      "tag": "poppy",
+      "phase": 3,
+      "hf_repo": "poppy0619/pi05-RuKL3HneRr8K",
+      "revision": "dd0834cea1ad",
+      "reported_score": 0.8566,
+      "why": "beats the king on libero_object (.986 vs .981) and libero_object_swap (.980 vs .972)"
+    },
+    {
+      "tag": "julius-afbj",
+      "phase": 3,
+      "hf_repo": "0xjulius/pi05-afBJhgBJD6KZ",
+      "revision": "df2534f6eb2116312b112bab69b1a57b4d918a05",
+      "reported_score": 0.8461
+    }
+  ]
+}

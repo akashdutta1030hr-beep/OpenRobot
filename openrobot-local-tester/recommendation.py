@@ -5,7 +5,7 @@ recommendation.py — Per-eval submit / hold verdict for OpenRoboto king-of-hill
 Mirrors production rules:
   - Real worker profile: libero_pro_custom_1 (16 Pro suites, swap suites double-weighted
     via 6-env collapse, typically 50 trials).
-  - Champion margin: challenger must beat king_score + 0.02.
+  - Champion margin: challenger must beat king_score + 0.01.
   - Mimic / heuristic local scores must NEVER recommend on-chain submit.
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 
-CHAMPION_MARGIN = 0.02
+CHAMPION_MARGIN = 0.01
 SWAP_ENVS = ("libero_object_swap", "libero_spatial_swap")
 
 

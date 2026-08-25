@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "julius3-v5",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/julius3-v5",
+    "bytes": 7233654059
+  },
+  {
+    "tag": "julius3-v4",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/julius3-v4",
+    "bytes": 7233654060
+  },
+  {
+    "tag": "julius3-v3",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/julius3-v3",
+    "bytes": 7233656184
+  },
+  {
+    "tag": "julius3-v2",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/julius3-v2",
+    "bytes": 7233656184
+  },
+  {
+    "tag": "julius3-v1",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/julius3-v1",
+    "bytes": 6176057503
+  },
+  {
+    "tag": "poppy",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/poppy",
+    "bytes": 7233653800
+  },
+  {
+    "tag": "julius-afbj",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/julius-afbj",
+    "bytes": 7233653805
+  }
+]

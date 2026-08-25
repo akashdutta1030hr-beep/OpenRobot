@@ -46,7 +46,7 @@ def load_king_bar() -> dict:
             return json.loads(KING_META.read_text())
         except Exception:
             pass
-    return {"official_score": None, "champion_margin": 0.02, "required_to_dethrone": None}
+    return {"official_score": None, "champion_margin": 0.01, "required_to_dethrone": None}
 
 
 def run_real_check(model_dir: str) -> int:
@@ -263,7 +263,7 @@ def main():
     payload = score_summary(summary_path, args.benchmark)
     king = load_king_bar()
     king_score = king.get("official_score")
-    margin = float(king.get("champion_margin") or 0.02)
+    margin = float(king.get("champion_margin") or 0.01)
     total = float(payload.get("total_score") or 0.0)
     required = (king_score + margin) if king_score is not None else None
     beats = (total >= required) if required is not None else None

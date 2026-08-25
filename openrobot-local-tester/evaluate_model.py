@@ -34,7 +34,7 @@ def parse_args():
     parser.add_argument("--model", type=str, required=True, help="Path to local model directory")
     parser.add_argument("--dataset_url", type=str, default="https://api.openroboto.ai/val.json", help="URL of validation dataset")
     parser.add_argument("--king-score", type=float, default=None, help="Official live king mean score")
-    parser.add_argument("--king-margin", type=float, default=0.02, help="Champion margin required to dethrone")
+    parser.add_argument("--king-margin", type=float, default=0.01, help="Champion margin required to dethrone")
     parser.add_argument("--role", type=str, default="challenger", help="baseline|king|challenger")
     parser.add_argument("--results-json", type=str, default="", help="Optional path to write machine-readable results")
     return parser.parse_args()

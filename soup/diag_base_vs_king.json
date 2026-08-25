@@ -1,0 +1,425 @@
+{
+  "a": "soup/models/base",
+  "b": "soup/models/king",
+  "global_cos": 0.9926251065089763,
+  "total_params": 3616757520,
+  "n_shared": 812,
+  "n_identical": 0,
+  "only_a": [],
+  "only_b": [],
+  "families": {
+    "action_head": {
+      "n": 8,
+      "identical": 0,
+      "params": 2165792,
+      "cos_sum": 7.434000515541788,
+      "rel_max": 0.7827221792693834,
+      "rel_sum": 2.6248941452751384,
+      "mean_cos": 0.9292500644427235,
+      "mean_rel": 0.3281117681593923
+    },
+    "embed": {
+      "n": 2,
+      "identical": 0,
+      "params": 789970944,
+      "cos_sum": 1.0000117607854335,
+      "rel_max": 1.4142241785324277,
+      "rel_sum": 1.4146462053959048,
+      "mean_cos": 0.5000058803927168,
+      "mean_rel": 0.7073231026979524
+    },
+    "norm": {
+      "n": 111,
+      "identical": 0,
+      "params": 116581376,
+      "cos_sum": 110.08716581843534,
+      "rel_max": 0.25918184194524607,
+      "rel_sum": 11.381660105167406,
+      "mean_cos": 0.9917762686345526,
+      "mean_rel": 0.10253747842493158
+    },
+    "expert_mlp": {
+      "n": 54,
+      "identical": 0,
+      "params": 226492416,
+      "cos_sum": 53.272475604938236,
+      "rel_max": 0.23480845403247974,
+      "rel_sum": 8.648588743013143,
+      "mean_cos": 0.9865273260173747,
+      "mean_rel": 0.1601590507965397
+    },
+    "expert_attn": {
+      "n": 72,
+      "identical": 0,
+      "params": 84934656,
+      "cos_sum": 71.12031481401719,
+      "rel_max": 0.22912327949833144,
+      "rel_sum": 11.027585029082985,
+      "mean_cos": 0.9877821501946832,
+      "mean_rel": 0.15316090318170814
+    },
+    "lm_mlp": {
+      "n": 54,
+      "identical": 0,
+      "params": 1811939328,
+      "cos_sum": 53.11865823585687,
+      "rel_max": 0.21178473157719724,
+      "rel_sum": 9.481527336404042,
+      "mean_cos": 0.9836788562195716,
+      "mean_rel": 0.17558383956303783
+    },
+    "lm_attn": {
+      "n": 72,
+      "identical": 0,
+      "params": 169869312,
+      "cos_sum": 70.88760555509388,
+      "rel_max": 0.30997474051339485,
+      "rel_sum": 12.174034235324777,
+      "mean_cos": 0.9845500771540817,
+      "mean_rel": 0.16908380882395524
+    },
+    "other": {
+      "n": 2,
+      "identical": 0,
+      "params": 2361344,
+      "cos_sum": 1.9211995010785063,
+      "rel_max": 0.3887826478635331,
+      "rel_sum": 0.5213258225543018,
+      "mean_cos": 0.9605997505392532,
+      "mean_rel": 0.2606629112771509
+    },
+    "vision": {
+      "n": 437,
+      "identical": 0,
+      "params": 412442352,
+      "cos_sum": 428.5153320180217,
+      "rel_max": 0.45858604209533127,
+      "rel_sum": 57.24360292107612,
+      "mean_cos": 0.9805842837941,
+      "mean_rel": 0.13099222636401858
+    }
+  },
+  "worst": [
+    {
+      "name": "paligemma_with_expert.gemma_expert.lm_head.weight",
+      "family": "embed",
+      "cos": 1.1849824565415582e-05,
+      "relL2": 1.4142241785324277,
+      "identical": false,
+      "numel": 263323648
+    },
+    {
+      "name": "action_out_proj.bias",
+      "family": "action_head",
+      "cos": 0.6814616645072086,
+      "relL2": 0.7827221792693834,
+      "identical": false,
+      "numel": 32
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.0.self_attn.out_proj.weight",
+      "family": "vision",
+      "cos": 0.9016419852856425,
+      "relL2": 0.45858604209533127,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.0.self_attn.v_proj.weight",
+      "family": "vision",
+      "cos": 0.9050593641913578,
+      "relL2": 0.451789608688524,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "action_in_proj.bias",
+      "family": "action_head",
+      "cos": 0.9160665920123368,
+      "relL2": 0.453996267372108,
+      "identical": false,
+      "numel": 1024
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.1.self_attn.out_proj.weight",
+      "family": "vision",
+      "cos": 0.9247087375902405,
+      "relL2": 0.3967856336621554,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.multi_modal_projector.linear.weight",
+      "family": "other",
+      "cos": 0.9280005916699484,
+      "relL2": 0.3887826478635331,
+      "identical": false,
+      "numel": 2359296
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.17.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9281990624121577,
+      "relL2": 0.38713516419770394,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.14.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9284591249985628,
+      "relL2": 0.3869253064052991,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.19.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9285812640931222,
+      "relL2": 0.3860080518711622,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.16.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9292604544229102,
+      "relL2": 0.38450862187311396,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.12.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9294839391959894,
+      "relL2": 0.3840269478716438,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.15.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9298821991459768,
+      "relL2": 0.3826967040359628,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.18.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9299527932408704,
+      "relL2": 0.38236840809624534,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.14.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9300316294559515,
+      "relL2": 0.38273938358881576,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.20.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9301511449473114,
+      "relL2": 0.38149568686015717,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.12.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9301627363965074,
+      "relL2": 0.38230006492396507,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.10.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9303600084434532,
+      "relL2": 0.38100569279910784,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.17.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9304622650833252,
+      "relL2": 0.3808512339599059,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.16.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9307353241003541,
+      "relL2": 0.38054199663901545,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.13.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9308014998981833,
+      "relL2": 0.38005784489013256,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.19.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9309705057760793,
+      "relL2": 0.37925759407022325,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.21.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9309861741898161,
+      "relL2": 0.37902452982649054,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.18.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.93106282860128,
+      "relL2": 0.37927538174438713,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.10.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9319925768123246,
+      "relL2": 0.3767122872754483,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.20.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9321142422169009,
+      "relL2": 0.3759356415105818,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.15.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9321284185227728,
+      "relL2": 0.37674003924348576,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.11.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9322486335683836,
+      "relL2": 0.37586477622213293,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.21.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.932260417002499,
+      "relL2": 0.37527205244293044,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.13.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9322630988364484,
+      "relL2": 0.37614818254901505,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.8.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.932458988959324,
+      "relL2": 0.374953637012827,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.11.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9327939529850755,
+      "relL2": 0.37471131717731965,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.22.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9328985665080493,
+      "relL2": 0.3733732081363319,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.9.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9331411830367141,
+      "relL2": 0.37353555323486,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.7.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.9333544488287735,
+      "relL2": 0.37227565547036423,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.9.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9334931131288665,
+      "relL2": 0.3720729249305998,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.7.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9337761958923626,
+      "relL2": 0.37068511354745154,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.23.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.9338675182820553,
+      "relL2": 0.3705070717398027,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.24.self_attn.q_proj.weight",
+      "family": "vision",
+      "cos": 0.934126501625645,
+      "relL2": 0.3697109836142491,
+      "identical": false,
+      "numel": 1327104
+    },
+    {
+      "name": "paligemma_with_expert.paligemma.model.vision_tower.vision_model.encoder.layers.22.self_attn.k_proj.weight",
+      "family": "vision",
+      "cos": 0.934269492749332,
+      "relL2": 0.3693481117098341,
+      "identical": false,
+      "numel": 1327104
+    }
+  ],
+  "verdict": "SAME BASIN \u2014 averaging is safe"
+}

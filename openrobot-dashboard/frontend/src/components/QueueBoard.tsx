@@ -45,6 +45,7 @@ export function QueueBoard({
   const evaluated = data.miners
     .filter((m) => m.status === "evaluated" || m.status === "done" || m.status === "scored" || m.status === "champion")
     .sort(sortRecent);
+  const superseded = data.miners.filter((m) => m.status === "superseded").sort(sortRecent);
   const failed = data.miners
     .filter((m) => m.status === "failed" || m.status === "eval_failed")
     .sort(sortRecent);
@@ -66,13 +67,19 @@ export function QueueBoard({
     },
     {
       key: "evaluated",
-      label: "Evaluated",
+      label: "Completed",
       hint: "Official eval_status=evaluated (scored / champion)",
       rows: evaluated,
     },
     {
+      key: "superseded",
+      label: "Superseded",
+      hint: "Older successful submission replaced by a newer one from the same miner",
+      rows: superseded,
+    },
+    {
       key: "failed",
-      label: "Eval failed",
+      label: "Failed",
       hint: "Official eval_status=eval_failed",
       rows: failed,
     },
@@ -107,13 +114,16 @@ export function QueueBoard({
           </p>
         </div>
         <div className="chip-row">
-          <span className="chip accent">pending {qs.pending ?? pending.filter((m) => m.status === "pending").length}</span>
-          <span className="chip">evaluating {qs.evaluating ?? 0}</span>
+          <span className="chip accent">in queue {qs.pending ?? pending.filter((m) => m.status === "pending").length}</span>
+          <span className="chip">evaluating {qs.evaluating ?? evaluating.length}</span>
           <span className="chip ok">
-            evaluated {qs.evaluated ?? qs.done ?? evaluated.length}
+            completed {qs.evaluated ?? qs.done ?? evaluated.length}
+          </span>
+          <span className="chip">
+            superseded {qs.superseded ?? superseded.length}
           </span>
           <span className="chip danger">
-            eval_failed {qs.eval_failed ?? qs.failed ?? failed.length}
+            failed {qs.eval_failed ?? qs.failed ?? failed.length}
           </span>
           <span className="chip danger">rejected {qs.rejected ?? rejected.length}</span>
           <span className="chip">total {qs.total ?? data.miners.length}</span>

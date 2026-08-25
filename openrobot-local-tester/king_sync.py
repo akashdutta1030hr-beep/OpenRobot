@@ -23,7 +23,7 @@ PEER_REGISTRY_PATH = os.path.join(CACHE_ROOT, "peer_models.json")
 PEER_CACHE_ROOT = os.path.join(CACHE_ROOT, "peer_models")
 CHALLENGER_DIR = "/root/OpenRobot/tmp/pi05-challenger-build"
 BASE_DIR = "/root/OpenRobot/cache/pi05_base_pytorch"
-CHAMPION_MARGIN = 0.02
+CHAMPION_MARGIN = 0.01
 MY_HOTKEY_TAIL = "BRVeJ37DuryX"
 
 
@@ -66,9 +66,16 @@ def _apply_king_override(payload: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def _unwrap_v1(payload: dict[str, Any]) -> dict[str, Any]:
+    if isinstance(payload, dict) and "data" in payload and "meta" in payload:
+        inner = payload.get("data")
+        return inner if isinstance(inner, dict) else payload
+    return payload
+
+
 def fetch_live_king() -> dict[str, Any]:
     """Return current champion row + baseline from public leaderboard."""
-    data = _http_json(LEADERBOARD_URL)
+    data = _unwrap_v1(_http_json(LEADERBOARD_URL))
     rows = data.get("rows") or []
     king = None
     for row in rows:
@@ -133,7 +140,7 @@ def load_cached_king() -> dict[str, Any] | None:
 
 def fetch_leaderboard() -> dict[str, Any]:
     """Full public leaderboard + normalized miner rows for local eval picker."""
-    data = _http_json(LEADERBOARD_URL)
+    data = _unwrap_v1(_http_json(LEADERBOARD_URL))
     rows = data.get("rows") or []
     miners: list[dict[str, Any]] = []
     for row in rows:
@@ -242,6 +249,8 @@ def fetch_dashboard_miners() -> dict[str, Any]:
 
     miners_out.sort(key=_sort_key)
     king = next((m for m in miners_out if m.get("is_king")), None)
+    margin = float((data.get("challenge") or {}).get("margin") or CHAMPION_MARGIN)
+    king_score = king.get("official_score") if king else (data.get("challenge") or {}).get("king_score")
     return {
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "round_id": (data.get("control") or {}).get("round") or data.get("round_id"),
@@ -250,8 +259,11 @@ def fetch_dashboard_miners() -> dict[str, Any]:
         "baseline_score": ((data.get("leaderboard") or {}).get("baseline") or {}).get("score", {}).get("mean")
             if isinstance(((data.get("leaderboard") or {}).get("baseline") or {}).get("score"), dict)
             else None,
-        "champion_margin": CHAMPION_MARGIN,
-        "king_score": king.get("official_score") if king else None,
+        "champion_margin": margin,
+        "required_to_dethrone": (
+            round(float(king_score) + margin, 6) if king_score is not None else None
+        ),
+        "king_score": king_score,
         "miners": miners_out,
         "source": "dashboard",
         "dashboard_url": DASHBOARD_URL,

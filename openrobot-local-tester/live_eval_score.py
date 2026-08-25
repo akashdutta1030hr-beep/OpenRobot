@@ -235,7 +235,7 @@ def build_payload(run_dir: Path | None = None) -> dict:
         }
     stats = collect_live(root)
     king = load_king()
-    need = king + 0.02
+    need = king + 0.01
     est = stats.get("estimate_score")
     finished = int(stats.get("finished_tasks") or 0)
     in_prog = int(stats.get("in_progress_tasks") or 0)
@@ -271,7 +271,7 @@ def read_cache(max_age_s: float = 8.0) -> dict | None:
 
 
 def render(stats: dict, *, king: float) -> str:
-    need = king + 0.02
+    need = king + 0.01
     rate = stats.get("live_rate")
     est = stats.get("estimate_score")
     lines = [
@@ -315,7 +315,7 @@ def main():
         payload = {
             **stats,
             "king": king,
-            "required": king + 0.02,
+            "required": king + 0.01,
             "delta_vs_king": (stats["estimate_score"] - king) if stats.get("estimate_score") is not None else None,
             "live": True,
         }

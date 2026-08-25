@@ -16,7 +16,7 @@ model:
   vla_checkpoint_path: /root/OpenRobot/cache/pi05_base_pytorch
   cache_dir: /root/OpenRobot/cache
 huggingface:
-  token: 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
-  username: joseneto023dev
+  token: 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
+  username: JerryHome
 log_level: INFO
 log_dir: /root/OpenRobot/logs

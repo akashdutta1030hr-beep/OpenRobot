@@ -22,7 +22,11 @@
 #   bash upload_pipeline.sh tmp/pi05-challenger-scm-hop-v1 akashdutta1030 5HYxxx... ttt
 set -euo pipefail
 ROOT="/root/OpenRobot"
-PY="${ROOT}/local-venv/bin/python3"
+if [[ -x "${ROOT}/local-venv/bin/python3" ]]; then
+  PY="${ROOT}/local-venv/bin/python3"
+else
+  PY="$(command -v python3)"
+fi
 SCRIPT="${ROOT}/upload_pipeline.py"
 
 if [[ $# -ge 1 && "${1:-}" != --* ]]; then

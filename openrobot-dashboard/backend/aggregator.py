@@ -134,6 +134,54 @@ async def _get(
     return {"raw": resp.text, "content_type": ctype, "bytes": len(resp.content)}
 
 
+def _unwrap_v1_payload(payload: Any) -> Any:
+    """OpenRoboto v1 APIs wrap payloads as {data, meta}. Legacy endpoints are flat."""
+    if not isinstance(payload, dict):
+        return payload
+    if "data" in payload and "meta" in payload:
+        return payload.get("data")
+    return payload
+
+
+def _normalize_rejections(payload: Any) -> dict[str, Any]:
+    inner = _unwrap_v1_payload(payload)
+    if isinstance(inner, list):
+        return {"rejections": inner, "total": len(inner)}
+    if isinstance(inner, dict):
+        inner.setdefault("rejections", [])
+        if "total" not in inner:
+            inner["total"] = len(inner.get("rejections") or [])
+        return inner
+    return {"rejections": [], "total": 0}
+
+
+def _resolve_champion_margin(
+    control: dict | None,
+    round_obj: dict | None,
+    leaderboard: dict | None,
+) -> float:
+    """Published champion win margin (matches openroboto.ai queue / round policy)."""
+    for raw in (
+        (round_obj or {}).get("champion_margin"),
+        (round_obj or {}).get("win_margin"),
+        (control or {}).get("champion_margin"),
+        (control or {}).get("win_margin"),
+        ((control or {}).get("scoring") or {}).get("champion_margin"),
+        ((control or {}).get("scoring") or {}).get("win_margin"),
+        (leaderboard or {}).get("champion_margin"),
+        (leaderboard or {}).get("win_margin"),
+    ):
+        if raw is None or raw == "":
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if value >= 0:
+            return value
+    return float(settings.champion_margin_default)
+
+
 async def refresh_public_key(client: httpx.AsyncClient) -> str:
     global _public_key
     control = await _get(client, "/control.json")
@@ -375,7 +423,59 @@ async def fetch_submission_detail(
         _get(client, f"/api/submission/{task_id}", api_key=api_key),
         _get(client, f"/api/v1/submissions/{task_id}/score.json", api_key=api_key),
     )
-    return {"task_id": task_id, "v1": v1, "legacy": legacy, "score_json": score}
+    return {
+        "task_id": task_id,
+        "v1": _unwrap_v1_payload(v1),
+        "legacy": legacy,
+        "score_json": _unwrap_v1_payload(score),
+    }
+
+
+async def _fetch_submission_history(
+    client: httpx.AsyncClient, api_key: str
+) -> list[dict[str, Any]]:
+    """Full submission history (matches openroboto.ai queue table)."""
+    payload = await _get(
+        client,
+        "/api/v1/submissions/history",
+        api_key=api_key,
+        params={"limit": 200},
+        optional=True,
+    )
+    inner = _unwrap_v1_payload(payload)
+    if isinstance(inner, list):
+        return [x for x in inner if isinstance(x, dict)]
+    if isinstance(inner, dict):
+        rows = inner.get("items") or inner.get("rows") or inner.get("submissions") or []
+        return [x for x in rows if isinstance(x, dict)]
+    return []
+
+
+def _history_as_legacy(hist: dict[str, Any]) -> dict[str, Any]:
+    """Map v1 history row into legacy submission shape for merge_miner_row."""
+    return {
+        "task_id": hist.get("task_id"),
+        "hotkey": hist.get("hotkey"),
+        "uid": hist.get("uid"),
+        "hf_repo_id": hist.get("hf_repo_id"),
+        "hf_commit": hist.get("hf_commit"),
+        "status": hist.get("eval_status") or hist.get("status"),
+        "result": hist.get("result") or {},
+        "submitted_at": hist.get("submitted_at"),
+        "created_at": hist.get("created_at"),
+        "updated_at": hist.get("updated_at"),
+        "reject_reason": hist.get("reject_reason"),
+        "burn_block": hist.get("burn_block"),
+        "commit_block": hist.get("commit_block"),
+        "commit_block_timestamp": hist.get("commit_block_timestamp"),
+        "env_list": hist.get("env_list"),
+        "seed": hist.get("seed"),
+        "block_hash": hist.get("block_hash"),
+        "drand_round": hist.get("drand_round"),
+        "drand_random": hist.get("drand_random"),
+        "model_hash": hist.get("model_hash"),
+        "round_num": hist.get("round_num") or hist.get("round_id") or 1,
+    }
 
 
 def merge_miner_row(
@@ -420,8 +520,8 @@ def merge_miner_row(
         or ""
     )
     model_name = (
-        (v1.get("model") or {}).get("name")
-        or (leaderboard_row.get("model") or {}).get("name")
+        (leaderboard_row.get("model") or {}).get("name")
+        or (v1.get("model") or {}).get("name")
         or (hf_repo.split("/")[-1] if hf_repo else "")
     )
 
@@ -436,6 +536,7 @@ def merge_miner_row(
         status = (
             _normalize_eval_status(legacy.get("status"))
             or _normalize_eval_status(v1.get("status"))
+            or _normalize_eval_status(v1.get("eval_status"))
             or _normalize_eval_status(leaderboard_row.get("status"))
             or ("rejected" if rejection.get("reject_reason") else None)
             or _normalize_eval_status(rejection.get("status"))
@@ -518,6 +619,11 @@ def merge_miner_row(
     }
     if status in {"failed", "eval_failed", "rejected"}:
         success = False
+
+    if not queue_eval and leaderboard_row.get("status") in {"champion", "scored"}:
+        status = _normalize_eval_status(leaderboard_row.get("status")) or str(
+            leaderboard_row.get("status")
+        )
 
     duration_sec = (
         result.get("duration_sec")
@@ -627,6 +733,7 @@ async def build_dashboard(force: bool = False) -> dict:
             rejections,
             meta,
             bench_queue,
+            history_list,
         ) = await asyncio.gather(
             _get(client, "/health", optional=True),
             _get(client, "/api/v1/rounds/current", api_key=api_key),
@@ -641,10 +748,17 @@ async def build_dashboard(force: bool = False) -> dict:
             _get(client, "/api/v1/scan-rejections", optional=True),
             _get(client, "/api/v1/benchmark/meta", api_key=api_key, optional=True),
             _get(client, "/api/v1/benchmark/queue", api_key=api_key, optional=True),
+            _fetch_submission_history(client, api_key),
         )
 
         weights = weights or {}
         scores = scores or {}
+        current = _unwrap_v1_payload(current) or {}
+        rounds = _unwrap_v1_payload(rounds) or {}
+        leaderboard = _unwrap_v1_payload(leaderboard) or {}
+        queue = _unwrap_v1_payload(queue) or {}
+        rejections = _normalize_rejections(rejections)
+
         queue_tasks = (queue or {}).get("tasks") or []
         lb_rows = (leaderboard or {}).get("rows") or []
         rejection_list = (rejections or {}).get("rejections") or []
@@ -667,30 +781,32 @@ async def build_dashboard(force: bool = False) -> dict:
             tid = sub.get("task_id")
             if tid:
                 ensure(tid)["export"] = sub
+        for hist in history_list or []:
+            tid = hist.get("task_id")
+            if tid:
+                ensure(tid)["history"] = hist
         for rej in rejection_list:
             tid = rej.get("task_id")
-            if tid and tid in by_id and (by_id[tid].get("queue") or by_id[tid].get("legacy") or by_id[tid].get("leaderboard")):
-                bag = by_id[tid]
-                bag.setdefault("rejection_history", []).append(rej)
-                qstatus = (
-                    (bag.get("queue") or {}).get("eval_status")
-                    or (bag.get("queue") or {}).get("status")
-                    or (bag.get("legacy") or {}).get("status")
-                )
-                if qstatus in {None, "failed", "eval_failed", "rejected", "unknown", "pending"}:
-                    bag["rejection"] = rej
-            else:
-                rid = f"rejected_{rej.get('id')}"
-                ensure(rid)["rejection"] = {
-                    **rej,
-                    "task_id": rid,
-                    "orig_task_id": tid,
-                }
+            if not tid or tid not in by_id:
+                continue
+            bag = by_id[tid]
+            bag.setdefault("rejection_history", []).append(rej)
+            qstatus = (
+                (bag.get("queue") or {}).get("eval_status")
+                or (bag.get("queue") or {}).get("status")
+                or (bag.get("legacy") or {}).get("status")
+                or (bag.get("history") or {}).get("eval_status")
+            )
+            if qstatus in {None, "failed", "eval_failed", "rejected", "unknown", "pending"}:
+                bag["rejection"] = rej
 
-        # Enrich with per-submission detail (legacy has env_scores)
+        # Enrich leaderboard + active queue only (history already has scores).
         task_ids = list(by_id.keys())
 
         async def enrich(tid: str) -> None:
+            bag = by_id.get(tid) or {}
+            if not (bag.get("leaderboard") or bag.get("queue")):
+                return
             if tid.startswith("rejected_") and not tid.startswith("task_"):
                 return
             try:
@@ -705,12 +821,16 @@ async def build_dashboard(force: bool = False) -> dict:
 
         miners: list[dict] = []
         for tid, bag in by_id.items():
+            legacy = bag.get("legacy")
+            if not legacy and bag.get("history"):
+                legacy = _history_as_legacy(bag["history"])
             hotkey = (
-                (bag.get("legacy") or {}).get("hotkey")
+                (legacy or {}).get("hotkey")
                 or ((bag.get("v1") or {}).get("miner") or {}).get("hotkey")
                 or (bag.get("queue") or {}).get("hotkey")
                 or ((bag.get("leaderboard") or {}).get("miner") or {}).get("hotkey")
                 or (bag.get("rejection") or {}).get("hotkey")
+                or (bag.get("history") or {}).get("hotkey")
                 or ""
             )
             # Prefer active rejection; else latest history entry for timestamps only
@@ -723,7 +843,7 @@ async def build_dashboard(force: bool = False) -> dict:
             row = merge_miner_row(
                 task_id=tid,
                 queue_task=bag.get("queue"),
-                legacy=bag.get("legacy"),
+                legacy=legacy,
                 v1=bag.get("v1"),
                 leaderboard_row=bag.get("leaderboard"),
                 rejection=rejection_payload,
@@ -749,13 +869,14 @@ async def build_dashboard(force: bool = False) -> dict:
                 "evaluated": 1,
                 "done": 1,
                 "scored": 1,
-                "evaluating": 2,
-                "pending": 3,
-                "local": 4,
-                "failed": 5,
-                "eval_failed": 5,
-                "rejected": 6,
-                "unknown": 7,
+                "superseded": 2,
+                "evaluating": 3,
+                "pending": 4,
+                "local": 5,
+                "failed": 6,
+                "eval_failed": 6,
+                "rejected": 7,
+                "unknown": 8,
             }.get(str(m.get("status")), 9)
             # Pending queue: sort by queue_position ascending when present
             qpos = m.get("queue_position")
@@ -772,11 +893,13 @@ async def build_dashboard(force: bool = False) -> dict:
 
         dataset = await get_dataset_meta(client, control)
 
-        king_score = ((current or {}).get("round") or {}).get("champion", {}) or {}
+        round_obj = (current or {}).get("round") or {}
+        king_score = (round_obj.get("champion") or {}) if isinstance(round_obj, dict) else {}
         king_score_v = king_score.get("score")
-        challenge_bar = (king_score_v + 0.02) if isinstance(king_score_v, (int, float)) else None
+        margin = _resolve_champion_margin(control, round_obj, leaderboard)
+        challenge_bar = (king_score_v + margin) if isinstance(king_score_v, (int, float)) else None
         challenge = {
-            "margin": 0.02,
+            "margin": margin,
             "king_score": king_score_v,
             "required_score": challenge_bar,
         }

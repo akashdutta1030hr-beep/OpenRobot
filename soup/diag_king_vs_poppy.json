@@ -1,0 +1,425 @@
+{
+  "a": "soup/models/king",
+  "b": "soup/models/poppy",
+  "global_cos": 0.9999999917196706,
+  "total_params": 3616757520,
+  "n_shared": 812,
+  "n_identical": 270,
+  "only_a": [],
+  "only_b": [],
+  "families": {
+    "action_head": {
+      "n": 8,
+      "identical": 0,
+      "params": 2165792,
+      "cos_sum": 7.9999846226482045,
+      "rel_max": 0.0034953453026614215,
+      "rel_sum": 0.013107946370095297,
+      "mean_cos": 0.9999980778310256,
+      "mean_rel": 0.0016384932962619121
+    },
+    "embed": {
+      "n": 2,
+      "identical": 2,
+      "params": 789970944,
+      "cos_sum": 2.0000000000167266,
+      "rel_max": 0.0,
+      "rel_sum": 0.0,
+      "mean_cos": 1.0000000000083633,
+      "mean_rel": 0.0
+    },
+    "norm": {
+      "n": 111,
+      "identical": 37,
+      "params": 116581376,
+      "cos_sum": 110.99982324571553,
+      "rel_max": 0.004139476564563872,
+      "rel_sum": 0.14428733944084984,
+      "mean_cos": 0.9999984076190589,
+      "mean_rel": 0.0012998859409085572
+    },
+    "expert_mlp": {
+      "n": 54,
+      "identical": 0,
+      "params": 226492416,
+      "cos_sum": 53.99999971305149,
+      "rel_max": 0.00021542992788607554,
+      "rel_sum": 0.005293165856803332,
+      "mean_cos": 0.9999999946861386,
+      "mean_rel": 9.802158994080244e-05
+    },
+    "expert_attn": {
+      "n": 72,
+      "identical": 0,
+      "params": 84934656,
+      "cos_sum": 71.99999972963577,
+      "rel_max": 0.00014588281428568693,
+      "rel_sum": 0.006140905411533302,
+      "mean_cos": 0.9999999962449413,
+      "mean_rel": 8.529035293796252e-05
+    },
+    "lm_mlp": {
+      "n": 54,
+      "identical": 54,
+      "params": 1811939328,
+      "cos_sum": 54.00000000001127,
+      "rel_max": 0.0,
+      "rel_sum": 0.0,
+      "mean_cos": 1.0000000000002087,
+      "mean_rel": 0.0
+    },
+    "lm_attn": {
+      "n": 72,
+      "identical": 72,
+      "params": 169869312,
+      "cos_sum": 72.00000000000034,
+      "rel_max": 0.0,
+      "rel_sum": 0.0,
+      "mean_cos": 1.0000000000000047,
+      "mean_rel": 0.0
+    },
+    "other": {
+      "n": 2,
+      "identical": 2,
+      "params": 2361344,
+      "cos_sum": 2.0000000000000027,
+      "rel_max": 0.0,
+      "rel_sum": 0.0,
+      "mean_cos": 1.0000000000000013,
+      "mean_rel": 0.0
+    },
+    "vision": {
+      "n": 437,
+      "identical": 103,
+      "params": 412442352,
+      "cos_sum": 436.9999988524135,
+      "rel_max": 0.001314707827261153,
+      "rel_sum": 0.011079379809237339,
+      "mean_cos": 0.999999997373944,
+      "mean_rel": 2.5353271874684986e-05
+    }
+  },
+  "worst": [
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.1.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999914323477253,
+      "relL2": 0.004139476564563872,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.0.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.999992349498706,
+      "relL2": 0.003911686560731375,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.16.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999924170862322,
+      "relL2": 0.003894341171452896,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.15.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999934832666042,
+      "relL2": 0.003610183426990529,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "time_mlp_out.bias",
+      "family": "action_head",
+      "cos": 0.9999938915602433,
+      "relL2": 0.0034953453026614215,
+      "identical": false,
+      "numel": 1024
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.17.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999940831391425,
+      "relL2": 0.003440024247764143,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.4.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999940936097373,
+      "relL2": 0.0034369698760436268,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.10.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999942749186608,
+      "relL2": 0.003383805968835588,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.7.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.999994394807446,
+      "relL2": 0.003348186724153848,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.0.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999946058089102,
+      "relL2": 0.003284568807260649,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.5.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999947499087006,
+      "relL2": 0.0032404027335524188,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.2.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999950612493255,
+      "relL2": 0.003142845497771951,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.13.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999950660750895,
+      "relL2": 0.003141331784244026,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.3.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999950980514382,
+      "relL2": 0.0031311168314033444,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.11.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999951551841754,
+      "relL2": 0.003112819712152193,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.12.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999952917281412,
+      "relL2": 0.0030686382703326402,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "time_mlp_out.weight",
+      "family": "action_head",
+      "cos": 0.9999954860738713,
+      "relL2": 0.0030046364433576975,
+      "identical": false,
+      "numel": 1048576
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.9.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999956200555367,
+      "relL2": 0.0029597097646552116,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.14.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999956530650639,
+      "relL2": 0.0029485395961861283,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.norm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999957739013031,
+      "relL2": 0.0029073096282650605,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.8.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999960066901822,
+      "relL2": 0.002826065084513233,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.17.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999962676765062,
+      "relL2": 0.0027321580604355157,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.1.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999964332145074,
+      "relL2": 0.0026708846712301284,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.6.input_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999964517508027,
+      "relL2": 0.002663923703560202,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.2.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999966782629511,
+      "relL2": 0.0025775041365548273,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.4.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999971999039738,
+      "relL2": 0.0023664828910985223,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.3.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999972559420777,
+      "relL2": 0.002342674807736231,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.7.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999973649692465,
+      "relL2": 0.002295659976037732,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.16.input_layernorm.dense.bias",
+      "family": "norm",
+      "cos": 0.9999973661392975,
+      "relL2": 0.0022967407647155286,
+      "identical": false,
+      "numel": 3072
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.11.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999974399252146,
+      "relL2": 0.0022627733225892522,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.5.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.999997475265468,
+      "relL2": 0.0022471144985877155,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.17.input_layernorm.dense.bias",
+      "family": "norm",
+      "cos": 0.9999975231483721,
+      "relL2": 0.002225714119239761,
+      "identical": false,
+      "numel": 3072
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.10.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999976004405948,
+      "relL2": 0.0021906879050979282,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.1.input_layernorm.dense.bias",
+      "family": "norm",
+      "cos": 0.999997927113545,
+      "relL2": 0.0020363103676254127,
+      "identical": false,
+      "numel": 3072
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.15.input_layernorm.dense.bias",
+      "family": "norm",
+      "cos": 0.9999980419152801,
+      "relL2": 0.0019790135110841532,
+      "identical": false,
+      "numel": 3072
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.8.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999980835511517,
+      "relL2": 0.001957777849398415,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.6.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.999998093199154,
+      "relL2": 0.0019528440205223033,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.9.post_attention_layernorm.dense.weight",
+      "family": "norm",
+      "cos": 0.9999981449207344,
+      "relL2": 0.0019261766301624844,
+      "identical": false,
+      "numel": 3145728
+    },
+    {
+      "name": "paligemma_with_expert.gemma_expert.model.layers.0.post_attention_layernorm.dense.bias",
+      "family": "norm",
+      "cos": 0.9999982331575391,
+      "relL2": 0.001880615350136117,
+      "identical": false,
+      "numel": 3072
+    },
+    {
+      "name": "time_mlp_in.bias",
+      "family": "action_head",
+      "cos": 0.9999985311058944,
+      "relL2": 0.0017140861199782512,
+      "identical": false,
+      "numel": 1024
+    }
+  ],
+  "verdict": "SAME BASIN \u2014 averaging is safe"
+}

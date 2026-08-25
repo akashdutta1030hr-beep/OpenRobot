@@ -1,8 +1,11 @@
 const path = require("path");
+const os = require("os");
 
 const root = __dirname;
 const backend = path.join(root, "backend");
 const frontend = path.join(root, "frontend");
+const localBin = path.join(os.homedir(), ".local", "bin");
+const node22 = path.join(os.homedir(), ".local", "node-v22.12.0-linux-x64", "bin", "node");
 
 const API_HOST = process.env.OR_DASH_API_HOST || "127.0.0.1";
 const API_PORT = process.env.OR_DASH_API_PORT || "8897";
@@ -14,13 +17,14 @@ module.exports = {
     {
       name: "openrobot-dashboard-api",
       cwd: backend,
-      script: "uvicorn",
-      args: `main:app --host ${API_HOST} --port ${API_PORT}`,
+      script: "python3",
+      args: `-m uvicorn main:app --host ${API_HOST} --port ${API_PORT}`,
       interpreter: "none",
       autorestart: true,
       max_restarts: 20,
       min_uptime: "5s",
       env: {
+        PATH: `${localBin}:${process.env.PATH || ""}`,
         OR_DASH_UPSTREAM_BASE:
           process.env.OR_DASH_UPSTREAM_BASE || "https://api.openroboto.ai",
         OR_DASH_CACHE_TTL_SECONDS: process.env.OR_DASH_CACHE_TTL_SECONDS || "20",
@@ -31,7 +35,7 @@ module.exports = {
       cwd: frontend,
       script: path.join(frontend, "node_modules/vite/bin/vite.js"),
       args: `--host ${UI_HOST} --port ${UI_PORT}`,
-      interpreter: "node",
+      interpreter: node22,
       autorestart: true,
       max_restarts: 20,
       min_uptime: "5s",

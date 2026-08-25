@@ -1,0 +1,18 @@
+[
+  {
+    "tag": "base",
+    "status": "ok",
+    "dir": "/root/OpenRobot/soup/models/base",
+    "bytes": 14467171391
+  },
+  {
+    "tag": "poppy",
+    "status": "cached",
+    "dir": "/root/OpenRobot/soup/models/poppy"
+  },
+  {
+    "tag": "julius-afbj",
+    "status": "cached",
+    "dir": "/root/OpenRobot/soup/models/julius-afbj"
+  }
+]

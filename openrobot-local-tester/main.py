@@ -648,7 +648,7 @@ async def _execute_evaluation_subprocess(
     except Exception:
         pass
     king_score = king.get("official_score")
-    king_margin = king.get("champion_margin", 0.02)
+    king_margin = king.get("champion_margin", 0.01)
     use_real, mode_reason = _should_use_real_eval()
     lock_fd = None
 
