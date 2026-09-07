@@ -1,8 +1,40 @@
 # OpenRoboto Miner and Protocol
 
+> **Season change (2026-09-01): the simulation track now runs LingBot-VLA 2.0**
+> (competition 2). The π0.5 simulation season is archived — its final board stays
+> on the site. All submissions, both tracks, go through the packaged `openroboto`
+> CLI, **1.1.0 or newer** — `pip install -U openroboto`
+> ([PyPI](https://pypi.org/project/openroboto/) ·
+> [source](https://github.com/openroboto-ai/openroboto-cli) ·
+> [LingBot miner guide](https://github.com/openroboto-ai/openroboto-cli/blob/main/docs/MINER_LINGBOT.md)).
+> The legacy `rt.py` flow in this repository predates the season vocabulary and is
+> **deprecated for the new season** — it can burn a fee on a submission the season
+> will refuse. This repository remains the season-1 (π0.5) protocol record.
+> Rules and season status: [openroboto.ai/#/benchmark](https://www.openroboto.ai/#/benchmark) ·
+> [docs](https://www.openroboto.ai/#/docs).
+>
+> **Real-robot track (xArm 6).** The baseline task is to grasp one green block
+> (35 mm high, 33 mm wide) and
+> lift it clear of the tabletop; no placement into a basket or plate is required.
+> Each season's published, locked task specification remains authoritative.
+> Current emission allocation across tracks is **15% simulation**, **42.5% real
+> π0.5**, and **42.5% real LingBot-VLA 2.0**. Each real track accounts for its own
+> seasonal pool, settled once per season (95% of that pool to the champion over
+> 120 days, 5% to qualified entries over 30 days). Every scored trial is published on complete
+> video; a rewarded model must stay public for its whole payout period, and during that
+> time **anyone can challenge it** by opening an issue in this repository — an upheld
+> challenge burns whatever has not been paid. Full rules:
+> [REAL_TRACK.md](https://github.com/openroboto-ai/openroboto-cli/blob/main/docs/REAL_TRACK.md).
+
 OpenRoboto is a Bittensor mainnet subnet for improving vision-language-action models. This repository contains the public miner, on-chain protocol helpers, weight-setting validator, training runner, configuration examples, and reproducibility documentation for netuid 80.
 
 [Protocol overview](docs/SUBNET_OVERVIEW.md) · [Seed derivation](docs/SEED_GENERATION.md) · [Evaluation toolkit](https://github.com/openroboto-ai/openroboto-evaluation)
+
+Parallel real-robot documentation and the confirmed workstation interface:
+[overview and links](docs/REAL_ROBOT.md).
+π0.5 and LingBot-VLA 2.0 run as separate physical competitions.
+Track-level allocation is separate from within-pool settlement percentages;
+previously accrued season rewards are not retroactively redistributed.
 
 ## Public trust boundary
 
@@ -16,6 +48,10 @@ The following components are public:
 Held-out task data, the scoring service deployment, and subnet-owner operational tools are outside this repository. Seed derivation remains public because the future block hash and drand value do not exist when a miner submits a model.
 
 ## Miner flow
+
+*(Season-1 / π0.5 record. For the live LingBot-VLA 2.0 season, follow the
+[CLI LingBot guide](https://github.com/openroboto-ai/openroboto-cli/blob/main/docs/MINER_LINGBOT.md)
+instead.)*
 
 1. Read the current public `control.json`.
 2. Download the public training resources and base checkpoint.
@@ -112,4 +148,3 @@ The exact formula, drand chain identifier, verification steps, and security assu
 | `docs/` | Miner, validator, protocol, API, and reproducibility documentation |
 
 Local configuration, runtime state, logs, databases, environments, and model weights are excluded by `.gitignore`.
-

@@ -1,194 +1,80 @@
-# OpenRobot — Training Pipeline
+# OpenRobot — miner workspace
 
-π₀.₅ VLA training for OpenRoboto: **DDP LoRA SFT** on LIBERO (merged to a full checkpoint), then **GRPO** on frontier rollouts. Orchestrated by `run_pipeline_8xh100.sh`; normally launched under **PM2**.
+Clean layout for **OpenRoboto (Bittensor netuid 80)** after the 2026-09 season change.
 
----
+> **Live sim track = LingBot-VLA 2.0** (competition 2). π0.5 sim is archived.
+> Submit only through the packaged CLI — not legacy `rt.py`.
 
-## How to start training
-
-### 1. One-time setup
-
-```bash
-cd /root/OpenRobot
-
-# OpenPI venv (torchrun + training deps)
-bash openroboto-evaluation/setup.sh
-
-# LoRA Stage 1 needs peft in the OpenPI venv (pin for torchao 0.12 compatibility):
-openroboto-evaluation/third_party/openpi/.venv/bin/python -m pip install 'peft==0.14.0'
-```
-
-Requirements:
-
-- NVIDIA GPUs (8× H100/H200 for the full recipe; smaller boxes auto-smoke)
-- `pm2` on `PATH` for the managed launcher
-- Hugging Face token: export `HF_TOKEN`, or put `token:` in `miner_robot.yaml` / another `miner_*.yaml`
-- Disk: tens of GB free under `cache/`, `tmp/`, and HF / LeRobot caches
-
-### 2. Download the base (king) checkpoint
+## Current mining path
 
 ```bash
-./local-venv/bin/python3 download_king_8xh100.py
-# → cache/pi05_king_current/model.safetensors
+pip install -U openroboto          # need 1.2.0+ (prefer latest)
+openroboto --version
+
+openroboto init my-miner           # or: openroboto init --refresh
+cd my-miner
+# edit miner.yaml (hotkey, HF token)
+
+openroboto doctor
+openroboto build
+openroboto train
+openroboto check                   # free; must pass before paying
+openroboto submit                  # upload → burn → announce
+openroboto status
 ```
 
-Or set `KING_DIR` to any directory that already contains `model.safetensors`.
+Docs: [openroboto-cli](https://github.com/openroboto-ai/openroboto-cli) · [LingBot miner guide](https://github.com/openroboto-ai/openroboto-cli/blob/main/docs/MINER_LINGBOT.md) · [Migration](https://github.com/openroboto-ai/openroboto-cli/blob/main/docs/MIGRATION.md)
 
-### 3. Launch the pipeline
+Live competitions (`GET /api/v1/competitions`):
 
-```bash
-cd /root/OpenRobot
-./start_pm2_pipeline_8xh100.sh
-```
+| ID | Track | Model | Fee |
+|----|-------|-------|-----|
+| 2 | sim | LingBot-VLA 2.0 | 0.2 TAO burn |
+| 3 | real | π0.5 xArm6 | 1.5 TAO transfer |
+| 4 | real | LingBot xArm6 | 1.5 TAO transfer |
 
-On Hopper this defaults to `PIPELINE_PROFILE=h100`, `PIPELINE_SMOKE=0`, and **`PIPELINE_SFT_MODE=lora`**.
+Emission allocation (owner docs): **15% sim / 42.5% real π0.5 / 42.5% real LingBot**.
 
-### 4. Watch progress
-
-```bash
-pm2 logs pipeline_8xh100
-# or
-tail -f logs/pipeline_8xh100.log logs/sft_training.log
-```
-
-Healthy LoRA SFT logs show `DDP LoRA SFT` in the banner and step rows:
+## Repo layout
 
 ```text
-STEP | LR | LOSS | VRAM (GB) | STEP TIME
+OpenRobot/
+├── README.md                 ← you are here
+├── openroboto-subnet/        ← owner protocol reference (season-1 record; rt.py deprecated)
+├── tools/
+│   ├── openrobot-dashboard/  ← local leaderboard UI
+│   └── openrobot-local-tester/
+└── archive/
+    └── pi05-season/          ← old π0.5 train/eval/submit lab (not for live sim submit)
 ```
 
-Stop / remove the PM2 job:
+## Local tools
 
 ```bash
-pm2 stop pipeline_8xh100
-pm2 delete pipeline_8xh100
+# Dashboard (http://127.0.0.1:5297)
+cd tools/openrobot-dashboard && ./start.sh
+
+# Local tester (http://127.0.0.1:5678)
+bash tools/openrobot-local-tester/start_tester.sh
 ```
 
-Foreground (no PM2):
+These still contain π0.5-era assumptions; retarget them to `competition=2` before trusting scores for LingBot.
 
-```bash
-PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 ./run_pipeline_8xh100.sh
-```
+## Archive (`archive/pi05-season/`)
 
----
+Preserved for reference — **do not burn TAO submitting these checkpoints to the live sim season**.
 
-## What the pipeline does
+| Folder | Contents |
+|--------|----------|
+| `pipeline-8xh100/` | LoRA SFT → GRPO 8×H100 pipeline |
+| `experiments/` | versioned `v4`–`v20` train/eval/PM2 one-offs |
+| `ops/` | older fine-tune / merge / oracle / upload scripts |
+| `identities/` | per-hotkey `miner_*.yaml`, `submit_*`, env files |
+| `soup/` / `eval_archive/` | model-soup + saved eval JSON |
 
-`run_pipeline_8xh100.sh` runs five stages:
+## Warnings
 
-| Stage | What | Main script | Output |
-|------:|------|-------------|--------|
-| 1 | DDP LoRA SFT from king on `physical-intelligence/libero`, then **merge** to full weights | `train_sft_8xh100.py --lora` | `tmp/pi05-sft-king-8xh100/` |
-| 2 | Rank swap-suite tasks by leverage / headroom | `grpo_plan_shards.py` | `tmp/grpo_plan_8xh100.txt` |
-| 3 | Parallel MuJoCo rollouts (policy servers + clients) | `collect_grpo_8xh100.sh` | `tmp/grpo_rollouts_8xh100/` |
-| 4 | Advantage-filtered LeRobot dataset | `grpo_build_dataset.py` | local GRPO repo id |
-| 5 | KL-regularized GRPO (β=`0.04`) vs frozen SFT ref | `train_grpo_8xh100.py` | `tmp/pi05-grpo-king-8xh100/` |
-
-```text
-king checkpoint
-      │
-      ▼  Stage 1 — DDP LoRA SFT (2k steps) → merge
-SFT model  →  tmp/pi05-sft-king-8xh100/model.safetensors
-      │
-      ▼  Stage 2 — plan leverage shards
-task plan
-      │
-      ▼  Stage 3 — parallel rollouts
-frontier trajectories
-      │
-      ▼  Stage 4 — build LeRobot dataset
-      │
-      ▼  Stage 5 — GRPO + action-space KL
-aligned model  →  tmp/pi05-grpo-king-8xh100/model.safetensors
-```
-
-Before stage 1, the orchestrator caches the LIBERO dataset once (avoids multi-rank download races).
-
-**Timing (8× H200, LoRA Stage 1):** SFT ≈ **~1–2 h** (2 000 steps). Full SFT rollback is ~9 h. End-to-end (LoRA → collect → GRPO) is typically much shorter than the old full-SFT path.
-
----
-
-## Hopper recipe (8× H100 / H200)
-
-### Stage 1 — LoRA (default)
-
-| Setting | Value |
-|---------|--------|
-| Mode | `--ddp --lora` |
-| LoRA | r=16, α=32, dropout=0.05, scope=`lm_expert` |
-| Also full-FT | `action_in/out_proj`, `time_mlp_in/out` (`modules_to_save`) |
-| Vision | frozen |
-| Steps / warmup / LR | 2000 / 150 / `2e-4` |
-| Local BS | **32** |
-| Save | merge adapters → full `model.safetensors` (GRPO-compatible) |
-| FP8 / `torch.compile` | **off** |
-
-### Stage 5 — GRPO (unchanged)
-
-Full-weight DDP; base + frozen ref = Stage 1 merged checkpoint. 1000 steps, local BS 24, KL coeff `0.04`.
-
-### Rollback to full-parameter SFT
-
-```bash
-PIPELINE_SMOKE=0 PIPELINE_PROFILE=h100 PIPELINE_SFT_MODE=full ./start_pm2_pipeline_8xh100.sh
-```
-
-That restores 10 000 steps, LR `1.6e-4`, local BS 64, no `--lora`.
-
-Kernel / DDP details: see [`optimization.md`](optimization.md).
-
-### Consumer / smoke (2×3090, etc.)
-
-If VRAM is &lt; ~70 GB, auto profile is `consumer` with `PIPELINE_SMOKE=1` (FSDP2 + CPU offload, short steps).
-
-```bash
-PIPELINE_SMOKE=1 ./start_pm2_pipeline_8xh100.sh
-```
-
----
-
-## Useful overrides
-
-| Env var | Purpose |
-|---------|---------|
-| `PIPELINE_PROFILE=h100\|consumer` | Force recipe |
-| `PIPELINE_SMOKE=0\|1` | Full vs short run |
-| `PIPELINE_SFT_MODE=lora\|full` | LoRA Stage 1 (default) vs full FT |
-| `SFT_BS_OVERRIDE` / `GRPO_BS_OVERRIDE` | Local batch sizes |
-| `KING_DIR` | Alternate base checkpoint directory |
-| `OPENPI_DDP_BUCKET_MB` | DDP bucket cap (default `256`) |
-| `OPENPI_PREFETCH_FACTOR` | DataLoader prefetch (default `4`) |
-
----
-
-## Logs
-
-| Path | Content |
-|------|---------|
-| `pm2 logs pipeline_8xh100` | Live PM2 stream |
-| `logs/pipeline_8xh100.log` | Stage markers / orchestration |
-| `logs/sft_training.log` | SFT step / loss / VRAM / step time |
-| `logs/grpo_training.log` | GRPO (after stage 5) |
-
----
-
-## Key files
-
-| File | Role |
-|------|------|
-| `start_pm2_pipeline_8xh100.sh` | PM2 entrypoint |
-| `run_pipeline_8xh100.sh` | Five-stage orchestrator |
-| `train_sft_8xh100.py` / `train_grpo_8xh100.py` | Trainers (`--lora` on SFT) |
-| `fine_tune_lora_v1.py` | PEFT inject / freeze / merge helpers |
-| `fsdp_train_utils.py` / `train_optim.py` | DDP wrap, kernels |
-| `collect_grpo_8xh100.sh` | Parallel rollout collection |
-| `download_king_8xh100.py` | Fetch live king weights |
-| `optimization.md` | Hopper optimization notes |
-
----
-
-## Other workspace pieces
-
-- `openroboto-subnet/` — miner / validator / protocol
-- `openrobot-dashboard/` — local dashboard (`cd openrobot-dashboard && ./start.sh` → http://127.0.0.1:5297)
-- `README_8xH100.md` — older notes; prefer **this README** + `optimization.md` for current defaults
+- Do **not** use archived `submit.sh` / `rt.py` for the live LingBot season — fee may burn on a rejected layout.
+- Champion margin default is **0.01** (strictly greater), not 0.02.
+- Use a **new HF repo per season**; leftover π0.5 files can cause `LEFTOVER_UPLOAD_STATE`.
+- Keep secrets out of git (`miner.yaml`, `*.env`, wallet passwords).

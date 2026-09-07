@@ -28,10 +28,21 @@ validator.yaml
 tmp/
 local-venv/
 openroboto-evaluation/
+# Local tester / dashboard (also under tools/)
 openrobot-local-tester/.eval.lock
 openrobot-local-tester/tester_runs.json
 openrobot-local-tester/tester_runs.json.lock
 openrobot-local-tester/live_score.log
+tools/openrobot-local-tester/.eval.lock
+tools/openrobot-local-tester/tester_runs.json
+tools/openrobot-local-tester/tester_runs.json.lock
+tools/openrobot-local-tester/live_score.log
+tools/openrobot-dashboard/backend/.cache/
+
+# Archived identity secrets (if re-added)
+archive/**/*.env
+archive/**/miner_*.yaml
+archive/**/my_miner*.json
 
 # OS / IDE
 .DS_Store
