@@ -7,11 +7,13 @@ strategy can be executed on any GPU machine.
 ## 0. TL;DR — run it
 
 ```bash
-# on any fresh GPU machine (1-8+ GPUs, auto-scales):
+# on any fresh GPU machine (1-8+ GPUs, auto-scales) — preferred PM2 path:
 git clone https://github.com/akashdutta1030hr-beep/OpenRobot.git && cd OpenRobot
 export HF_TOKEN=<your hf token>          # for private SniperMinion/Lingbot dataset
-WORKSPACE=/data/challenger bash tools/finetune/setup_finetune_machine.sh
-WORKSPACE=/data/challenger bash tools/finetune/run_finetune.sh
+# optional: confirm auto plan first (8xH100 -> micro=8 accum=1 global=64)
+WORKSPACE=/data/challenger bash tools/finetune/run_finetune.sh --dry-run
+WORKSPACE=/data/challenger bash tools/finetune/pm2_finetune.sh
+# (wraps setup_finetune_machine.sh → run_finetune.sh as PM2 apps ft-setup / ft-train)
 ```
 
 Checkpoints land in `$WORKSPACE/output/challenger_r1/` every 1000 steps as HF

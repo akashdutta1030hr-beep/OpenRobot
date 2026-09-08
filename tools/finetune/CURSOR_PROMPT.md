@@ -8,9 +8,9 @@ after cloning this repo. Replace `<HF_TOKEN>` with your Hugging Face token.
 
 I am a challenger miner on the OpenRoboto subnet. This machine's job is ONE
 thing: run the round-1 challenger fine-tune exactly as specified in
-@OPTIMIZATION.md, using @tools/finetune/setup_finetune_machine.sh,
-@tools/finetune/run_finetune.sh and
-@tools/finetune/finetune_libero_selfplay.template.yaml.
+@OPTIMIZATION.md, using @tools/finetune/pm2_finetune.sh (which wraps
+@tools/finetune/setup_finetune_machine.sh + @tools/finetune/run_finetune.sh)
+and @tools/finetune/finetune_libero_selfplay.template.yaml.
 
 Context you must respect (all pinned, all documented in OPTIMIZATION.md):
 - Goal: beat the current king (real validator score 0.7882; I need > 0.7982).
@@ -26,38 +26,30 @@ Context you must respect (all pinned, all documented in OPTIMIZATION.md):
 
 Do this, in order:
 1. Read OPTIMIZATION.md fully before running anything.
-2. export HF_TOKEN=<HF_TOKEN> (session env only — never write it into a file),
-   then run: WORKSPACE=/data/challenger bash tools/finetune/setup_finetune_machine.sh
-   This downloads ~40+ GB of models/teachers/datasets and builds the FULL
-   conda training env (lingbotvla: torch 2.8.0 + flash-attn 2.8.3 + lerobot
-   0.4.2 + depth teachers). If conda is missing it bootstraps miniconda into
-   the workspace. Resume-safe — re-run on failure. Most common failure:
-   flash-attn source build (needs nvcc). Fix by downloading a prebuilt wheel
-   for torch2.8/cu12/cp312 from Dao-AILab/flash-attention releases and:
-     FLASH_ATTN_WHEEL=/path/to.whl bash lingbot-vla-v2/tools/create_train_env.sh \
-       --env-name lingbotvla --resume
-   then re-run setup. Prefer the HF backup's lerobot/ folder (already there);
-   only if missing does it convert staging.tar (~2-3 h).
-3. Sanity-check before training: confirm models/king_ckpt has 6 safetensors
-   shards; models/base has depth/ and dino_video/; corpus/train_tasks.txt
-   lists exactly two THIS-machine paths that both exist (setup rewrites it —
-   ignore any train_tasks.txt inside hf_backup). After run_finetune.sh starts
-   it prints "[ft] robot_configs rendered" — verify
-   output/robot_configs/libero.yaml points norm_stats: at the frozen
-   king_recipe/norm_stats.json (training reads norm stats from the robot
-   config, NOT from data.norm_stats_file).
-4. Launch training in a way that survives disconnects (tmux/nohup/pm2):
-   WORKSPACE=/data/challenger bash tools/finetune/run_finetune.sh
-   Verify it prints the expected GPU line (on 8xH100: micro_bs=8 grad_accum=1
-   global_bs=64) and that all GPUs reach high utilization within ~15 min.
-5. Monitor: loss should decrease smoothly from the start (warm start = low
-   initial loss). If loss spikes or NaNs, stop, halve LR (LR=5e-6 env var),
-   restart from scratch. Report progress every ~1000 steps.
-6. When 8000 steps finish, list the saved HF-weight checkpoints in
-   /data/challenger/output/challenger_r1/ (expect one per 1000 steps) and
-   report their paths and sizes. Do NOT delete any checkpoint. Do NOT submit
-   anything anywhere — checkpoint screening happens separately per §5 of
-   OPTIMIZATION.md.
+2. Install host deps if missing (`curl`, `git`, `pm2`). Create `/data/challenger`.
+3. export HF_TOKEN=<HF_TOKEN> (session env only — never write it into a file),
+   then confirm the auto GPU plan:
+     WORKSPACE=/data/challenger bash tools/finetune/run_finetune.sh --dry-run
+   On 8xH100 expect exactly:
+     GPUs=8 … micro_bs=8 grad_accum=1 global_bs=64 grad_ckpt=false
+     attn=flex_cached fp32=true full_shard=false freeze_vision=false opt=muon
+   Then launch the full pipeline under PM2:
+     WORKSPACE=/data/challenger bash tools/finetune/pm2_finetune.sh
+   This runs setup then training as PM2 apps `ft-setup` (one-shot) and
+   `ft-train` (long-running), both with --no-autorestart. Setup downloads
+   ~40+ GB and builds the FULL conda training env. Resume-safe.
+4. Sanity-check: models/king_ckpt has 6 safetensors shards; models/base has
+   depth/ and dino_video/; corpus/train_tasks.txt lists exactly two THIS-
+   machine paths. After ft-train starts, verify
+   output/robot_configs/libero.yaml points norm_stats: at frozen
+   king_recipe/norm_stats.json.
+5. Monitor: `pm2 logs ft-train`. Loss should decrease smoothly (warm start).
+   On 8xH100 expect ~3–6 h for 8000 steps. On ≤40GB cards the launcher
+   auto-adapts memory (eager/bf16/full_shard/freeze_vision/Muon megabatch=1)
+   while keeping LR/steps/global_bs — much slower (~minutes/step).
+6. When 8000 steps finish, list checkpoints in
+   /data/challenger/output/challenger_r1/ (one per 1000 steps). Do NOT delete
+   any. Do NOT submit — screening is separate per §5 of OPTIMIZATION.md.
 
 If anything in the scripts conflicts with the machine (GPU count, memory,
 missing tools), adapt the environment, not the training recipe: the
