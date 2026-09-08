@@ -1,0 +1,71 @@
+diff --git a/deploy/lingbot_vla_v2_policy.py b/deploy/lingbot_vla_v2_policy.py
+index 96b9acb..2f5cd3a 100644
+--- a/deploy/lingbot_vla_v2_policy.py
++++ b/deploy/lingbot_vla_v2_policy.py
+@@ -287,7 +287,11 @@ class LingbotVLAv2Server:
+                 setattr(config, key, value)
+ 
+         # Set attention_implementation to 'eager' to speed up evaluation.
++        # Also force transformers' FlashAttention2 gate off (flash_attn may be absent).
+         config.attention_implementation = 'eager'
++        config._attn_implementation = 'eager'
++        if hasattr(config, 'attn_implementation'):
++            config.attn_implementation = 'eager'
+         
+         # set base model according to training config
+         training_base_model = training_config['model']['tokenizer_path']
+@@ -301,8 +305,13 @@ class LingbotVLAv2Server:
+         
+         self.config = config
+         qwen_config = AutoConfig.from_pretrained(base_model_path)
++        if hasattr(qwen_config, '_attn_implementation'):
++            qwen_config._attn_implementation = 'eager'
++        if hasattr(qwen_config, 'attn_implementation'):
++            qwen_config.attn_implementation = 'eager'
+         self.merge_qwen_config(qwen_config)
+         config = self.config
++        config._attn_implementation = 'eager'
+ 
+         if 'vocab_size' in training_config['model'] and training_config['model']['vocab_size'] != 0:
+             config.vocab_size = training_config['model']['vocab_size']
+diff --git a/lingbotvla/models/vla/lingbot_vla/modeling_lingbot_vla_v2.py b/lingbotvla/models/vla/lingbot_vla/modeling_lingbot_vla_v2.py
+index 44ccf04..2b2dc95 100644
+--- a/lingbotvla/models/vla/lingbot_vla/modeling_lingbot_vla_v2.py
++++ b/lingbotvla/models/vla/lingbot_vla/modeling_lingbot_vla_v2.py
+@@ -1,4 +1,5 @@
+ import einops
++import os
+ import torch
+ from torch import Tensor, nn
+ import torch.nn.functional as F
+@@ -127,14 +128,26 @@ class QwenvlWithExpertV2Model(PreTrainedModel):
+         vlm_config = AutoConfig.from_pretrained(self.config.tokenizer_path)
+         if self.config.vocab_size not in (0, 257152):
+             vlm_config.text_config.vocab_size = self.config.vocab_size
+-        vlm_config._attn_implementation = "flash_attention_2"
+-        vlm_config.text_config._attn_implementation = "flash_attention_2"
+-        vlm_config.vision_config._attn_implementation = self.config.vit_attn_implementation
++        # Prefer FlashAttention2 when installed; fall back to eager for local eval boxes
++        # that do not ship flash_attn wheels.
++        try:
++            import flash_attn  # noqa: F401
++            attn_impl = "flash_attention_2"
++            vit_attn = getattr(self.config, "vit_attn_implementation", "flash_attention_2")
++        except Exception:
++            attn_impl = "eager"
++            vit_attn = "eager"
++        if os.environ.get("LINGBOT_FORCE_EAGER", "").lower() in ("1", "true", "yes"):
++            attn_impl = "eager"
++            vit_attn = "eager"
++        vlm_config._attn_implementation = attn_impl
++        vlm_config.text_config._attn_implementation = attn_impl
++        vlm_config.vision_config._attn_implementation = vit_attn
+         self.qwenvl = Qwen3VLForConditionalGeneration._from_config(vlm_config)
+         if self.config.use_lm_head:
+             self.qwenvl.tie_weights()
+ 
+-        self.config.qwen_expert_config._attn_implementation = "flash_attention_2"
++        self.config.qwen_expert_config._attn_implementation = attn_impl
+         self.qwen_expert = Qwen2ForCausalLM._from_config(self.config.qwen_expert_config, eval=eval)
+ 
+         if getattr(self.config, "adanorm_time", False):

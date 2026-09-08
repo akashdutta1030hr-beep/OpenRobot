@@ -1,0 +1,2 @@
+openroboto-evaluation upstream: https://github.com/openroboto-ai/openroboto-evaluation @ fd1a52a98546ff0fa52da4955e38f21deac4b2eb
+lingbot-vla-v2 upstream: https://github.com/Robbyant/lingbot-vla-v2 @ 4144e9c35c7ab490927cc3743e777f95433f953d

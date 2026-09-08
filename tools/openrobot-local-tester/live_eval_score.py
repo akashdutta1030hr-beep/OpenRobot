@@ -51,22 +51,89 @@ def _result_count(p: Path) -> int:
         return 0
 
 
-def _is_in_progress(p: Path, *, now: float | None = None) -> bool:
+def _is_in_progress(p: Path, *, now: float | None = None, total_tasks: int | None = None) -> bool:
     now = now or time.time()
     n = _result_count(p)
-    if n >= 160:
-        return False
+    expected = total_tasks if total_tasks is not None else _infer_total_tasks(p)
+    if expected > 0 and n >= expected:
+        # Still live briefly if summary.json is missing (rollup in progress).
+        if (p / "summary.json").is_file():
+            return False
     # Live if touched in the last 4 minutes.
     return _dir_activity_mtime(p) > now - 240
 
 
+def _infer_total_tasks(p: Path) -> int:
+    """Guess expected task count for progress bars (LingBot screen vs π0.5 pro)."""
+    summary = p / "summary.json"
+    if summary.is_file():
+        try:
+            data = json.loads(summary.read_text())
+            tasks = data.get("tasks")
+            if isinstance(tasks, dict) and tasks:
+                return len(tasks)
+            suites = data.get("suites") or {}
+            if isinstance(suites, dict) and suites:
+                return int(sum(int(v.get("tasks") or 0) for v in suites.values()))
+        except Exception:
+            pass
+    # Parse run_eval banner: "[run_eval] 40 tasks (4 suites, ...)"
+    for log_name in ("",):
+        pass
+    parent_log_hints = [
+        Path("/root/OpenRobot/tmp/king-local-eval-4suite.log"),
+        Path("/root/OpenRobot/tmp/king-local-eval-spatial.log"),
+        Path("/root/OpenRobot/tmp/king-local-eval.log"),
+    ]
+    for hint in parent_log_hints:
+        if not hint.is_file():
+            continue
+        try:
+            text = hint.read_text(errors="replace")[-8000:]
+        except OSError:
+            continue
+        if p.name not in text and str(p) not in text:
+            continue
+        m = re.search(r"\[run_eval\]\s+(\d+)\s+tasks\b", text)
+        if m:
+            return int(m.group(1))
+    # Fallbacks from directory naming
+    name = p.name.lower()
+    if "libero4" in name or "lingbot_local_libero4" in name:
+        return 40
+    if "libero_spatial" in name and "libero4" not in name and "object" not in name:
+        return 10
+    if "lingbot" in name and "libero" in name:
+        return 40
+    if "libero_pro" in name:
+        return 160
+    # Default: if we already have results under a small run, don't claim 160
+    n = _result_count(p)
+    if 0 < n <= 40:
+        return 40
+    return 160
+
+
 def latest_challenger_run() -> Path | None:
-    """Pick the newest currently-running eval dir (prefer challenger over stale epochs)."""
+    """Pick the newest currently-running eval dir (LingBot or π0.5)."""
     if not RUNS_ROOT.is_dir():
         return None
 
     now = time.time()
-    cands = [p for p in RUNS_ROOT.iterdir() if p.is_dir() and "libero_pro" in p.name]
+    cands = [
+        p
+        for p in RUNS_ROOT.iterdir()
+        if p.is_dir()
+        and (
+            "libero" in p.name
+            or "lingbot" in p.name
+            or "king_" in p.name
+            or "challenger" in p.name
+            or "pi05" in p.name
+        )
+        # Skip official score mirrors / empty stubs
+        and "official_ref" not in p.name
+    ]
     if not cands:
         return None
 
@@ -75,12 +142,11 @@ def latest_challenger_run() -> Path | None:
 
     def rank(p: Path) -> tuple:
         name = p.name
-        # Prefer true live runs, then challenger naming, then newest activity.
         is_live = 1 if (live and p in live) else 0
+        is_king = 1 if ("king" in name or "lingbot_king" in name) else 0
         is_challenger = 1 if ("challenger" in name or name.startswith("pi05-challenger")) else 0
-        # Deprioritize old incomplete epoch/step leftovers when a challenger is live.
         is_stale_epoch = 1 if name.startswith(("epoch_", "step_")) else 0
-        return (is_live, is_challenger, -is_stale_epoch, _dir_activity_mtime(p))
+        return (is_live, is_king, is_challenger, -is_stale_epoch, _dir_activity_mtime(p))
 
     return max(pool, key=rank)
 
@@ -194,12 +260,13 @@ def collect_live(run_dir: Path) -> dict:
         env_vals[env_of(suite)].extend(vals)
     env_means = {e: sum(v) / len(v) for e, v in env_vals.items() if v}
     est = sum(env_means.values()) / len(env_means) if env_means else live_rate
+    total_tasks = _infer_total_tasks(run_dir)
 
     return {
         "run_dir": str(run_dir),
         "run_name": run_dir.name,
         "finished_tasks": finished,
-        "total_tasks": 160,
+        "total_tasks": total_tasks,
         "finished_trials": trials,
         "live_trials": live_trials or 0,
         "live_successes": live_succ,
@@ -238,8 +305,11 @@ def build_payload(run_dir: Path | None = None) -> dict:
     need = king + 0.01
     est = stats.get("estimate_score")
     finished = int(stats.get("finished_tasks") or 0)
+    total = max(1, int(stats.get("total_tasks") or 160))
     in_prog = int(stats.get("in_progress_tasks") or 0)
-    live = finished < 160 and (in_prog > 0 or (stats.get("live_trials") or 0) > 0 or _is_in_progress(root))
+    live = finished < total and (
+        in_prog > 0 or (stats.get("live_trials") or 0) > 0 or _is_in_progress(root, total_tasks=total)
+    )
     return {
         **stats,
         "king": king,
@@ -248,7 +318,7 @@ def build_payload(run_dir: Path | None = None) -> dict:
         "delta_vs_required": (est - need) if est is not None else None,
         "above_bar": bool(est is not None and est >= need),
         "live": live,
-        "progress_pct": min(99, int(round(finished / 160 * 100))) if finished < 160 else 100,
+        "progress_pct": min(99, int(round(finished / total * 100))) if finished < total else 100,
     }
 
 

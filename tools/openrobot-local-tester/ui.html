@@ -126,7 +126,7 @@
         <div class="mark" aria-hidden="true"></div>
         <div>
           <h1>OpenRobot Local Validator</h1>
-          <p>Real MuJoCo · libero_pro_custom_1 · same path as production</p>
+          <p>Competition 2 · LingBot-VLA 2.0 · libero suites · same bar as production</p>
         </div>
       </div>
       <div class="chips">
@@ -322,18 +322,19 @@
     kingInfo=await (await fetch('/api/king')).json();
     $('king-name').textContent=`${kingInfo.display_name||'—'} / ${kingInfo.model_name||'—'}`;
     $('king-repo').textContent=`${kingInfo.hf_repo||'—'}@${(kingInfo.revision||'').slice(0,12)}`;
-    $('king-score').textContent=Number(kingInfo.official_score).toFixed(4);
-    $('king-required').textContent=Number(kingInfo.required_to_dethrone).toFixed(4);
+    $('king-score').textContent=kingInfo.official_score==null?'—':Number(kingInfo.official_score).toFixed(4);
+    $('king-required').textContent=kingInfo.required_to_dethrone==null?'—':Number(kingInfo.required_to_dethrone).toFixed(4);
     $('king-local').textContent=kingInfo.local_ready?'READY':'NOT DOWNLOADED';
     $('king-local').style.color=kingInfo.local_ready?'var(--lime)':'var(--rose)';
     $('king-bar-label').textContent=`King — ${kingInfo.display_name||''}`;
-    $('king-bar-val').textContent=pct(kingInfo.official_score);
+    $('king-bar-val').textContent=kingInfo.official_score==null?'—':pct(kingInfo.official_score);
     $('king-bar').style.width=`${Math.min(100,Number(kingInfo.official_score||0)*100)}%`;
-    $('req-bar-val').textContent=pct(kingInfo.required_to_dethrone);
+    $('req-bar-val').textContent=kingInfo.required_to_dethrone==null?'—':pct(kingInfo.required_to_dethrone);
     $('req-bar').style.width=`${Math.min(100,Number(kingInfo.required_to_dethrone||0)*100)}%`;
     if(kingInfo.baseline_score!=null){$('base-val').textContent=pct(kingInfo.baseline_score);$('base-bar').style.width=`${Math.min(100,Number(kingInfo.baseline_score)*100)}%`;}
     $('king-note').textContent=kingInfo.local_ready?'King cached locally.':'Download optional — official score already drives the bar.';
-    $('king-pick-label').textContent=`${kingInfo.display_name||'—'} · ${kingInfo.hf_repo||'—'} · official ${Number(kingInfo.official_score).toFixed(4)}`;
+    const scLabel=kingInfo.official_score==null?'—':Number(kingInfo.official_score).toFixed(4);
+    $('king-pick-label').textContent=`${kingInfo.display_name||'—'} · ${kingInfo.hf_repo||'—'} · official ${scLabel}`;
     $('king-pick-note').textContent=kingInfo.local_ready
       ? 'King weights READY — Run real eval will score the king locally.'
       : 'King weights NOT DOWNLOADED — click Download in Live king first.';

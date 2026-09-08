@@ -26,6 +26,17 @@ KING_META = Path("/root/OpenRobot/cache/current_king.json")
 OUT_ROOT = Path("/root/OpenRobot/tmp/real_eval_runs")
 
 
+def run_real_check(model_dir: str) -> int:
+    # Auto-detect family so LingBot kings use lingbot rules, not pi05_libero.
+    cmd = [
+        "uv", "run", "libero_eval/check_model.py",
+        "--model", model_dir,
+        "--model-family", "auto",
+    ]
+    print(">>>", " ".join(cmd), flush=True)
+    return subprocess.call(cmd, cwd=str(EVAL_ROOT))
+
+
 def harness_ready() -> tuple[bool, str]:
     if not EVAL_ROOT.is_dir():
         return False, f"missing {EVAL_ROOT} — clone openroboto-evaluation"
@@ -37,6 +48,14 @@ def harness_ready() -> tuple[bool, str]:
     openpi = EVAL_ROOT / "third_party" / "openpi"
     if not openpi.is_dir():
         return False, "harness not set up yet — run: bash openroboto-evaluation/setup.sh"
+    client_py = openpi / "examples" / "libero" / ".venv" / "bin" / "python"
+    if not client_py.exists():
+        return False, "LIBERO client venv missing — setup.sh still running or incomplete"
+    # LingBot server venv (optional until running a lingbot checkpoint)
+    lingbot_py = Path("/root/OpenRobot/third_party/lingbot-vla-v2/.venv/bin/python")
+    serve = EVAL_ROOT / "libero_eval" / "serve_lingbot.py"
+    if serve.exists() and not lingbot_py.exists():
+        return False, "LingBot server venv missing — install third_party/lingbot-vla-v2/.venv"
     return True, "ready"
 
 
@@ -47,16 +66,6 @@ def load_king_bar() -> dict:
         except Exception:
             pass
     return {"official_score": None, "champion_margin": 0.01, "required_to_dethrone": None}
-
-
-def run_real_check(model_dir: str) -> int:
-    cmd = [
-        "uv", "run", "libero_eval/check_model.py",
-        "--model", model_dir,
-        "--config", "pi05_libero",
-    ]
-    print(">>>", " ".join(cmd), flush=True)
-    return subprocess.call(cmd, cwd=str(EVAL_ROOT))
 
 
 def extract_failure_reason(run_dir: Path | None) -> str:
@@ -103,6 +112,19 @@ def extract_failure_reason(run_dir: Path | None) -> str:
     return "run_eval.py failed (see execution console / task logs)"
 
 
+def _is_lingbot_checkpoint(model_dir: str) -> bool:
+    cfg = Path(model_dir) / "config.json"
+    if not cfg.is_file():
+        return False
+    try:
+        data = json.loads(cfg.read_text())
+    except Exception:
+        return False
+    mt = str(data.get("model_type") or "").lower()
+    arches = data.get("architectures") or []
+    return mt.startswith("lingbot") or any("lingbot" in str(a).lower() for a in arches)
+
+
 def run_real_eval(
     model_dir: str,
     *,
@@ -120,17 +142,33 @@ def run_real_eval(
     run_dir = OUT_ROOT / f"{Path(model_dir).name}_{benchmark}_{stamp}"
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    # Production libero_pro_custom_1 is π0.5-era; LingBot local screen uses standard
+    # LIBERO suites until the private LingBot validator profile is published.
+    runtime_benchmark = benchmark
+    extra: list[str] = []
+    if _is_lingbot_checkpoint(model_dir):
+        if benchmark in ("libero_pro_custom_1", "libero_pro"):
+            runtime_benchmark = "libero"
+            extra.extend([
+                "--suites",
+                "libero_spatial,libero_object,libero_goal,libero_10",
+            ])
+        workers_per_gpu = min(workers_per_gpu, 1)
+        server_impl = "upstream"
+
     cmd = [
         "uv", "run", "libero_eval/run_eval.py",
         "--model", model_dir,
         "--commit-id", "local",
-        "--benchmark", benchmark,
+        "--benchmark", runtime_benchmark if runtime_benchmark != "libero_pro_custom_1" else "libero_pro",
         "--num-trials", str(num_trials),
         "--output-dir", str(run_dir),
         "--workers-per-gpu", str(workers_per_gpu),
         "--server-impl", server_impl,
         "--max-batch", str(max_batch),
         "--save-videos", str(save_videos),
+        "--server-timeout", "1800",
+        *extra,
     ]
     if init_seed is not None:
         cmd.extend(["--init-seed", str(init_seed)])
@@ -143,9 +181,17 @@ def run_real_eval(
     env.setdefault("PYOPENGL_PLATFORM", "egl")
     env.setdefault("PYTHONUNBUFFERED", "1")
     env.setdefault("LIBERO_CONFIG_PATH", str(Path.home() / ".libero"))
+    env.setdefault("LINGBOT_FORCE_EAGER", "1")
+    env.setdefault("LINGBOT_VLA_ROOT", "/root/OpenRobot/third_party/lingbot-vla-v2")
+    env.setdefault("LINGBOT_EVAL_WS", "/root/OpenRobot/cache/lingbot_eval_ws")
+    env.setdefault(
+        "QWEN3VL_PATH",
+        str(Path.home() / ".cache/huggingface/hub/qwen3vl-processor"),
+    )
     # Ensure uv is on PATH for PM2-spawned workers
     local_bin = str(Path.home() / ".local" / "bin")
     env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
+    env.pop("VIRTUAL_ENV", None)
 
     print(">>>", " ".join(cmd), flush=True)
     print(f">>> output: {run_dir}", flush=True)
@@ -164,11 +210,28 @@ def run_real_eval(
 
 
 def score_summary(summary_path: Path, benchmark: str) -> dict:
+    summary = json.loads(summary_path.read_text())
+    # Prefer native summary fields (works for libero + libero_pro).
+    if "total_success_rate" in summary:
+        suites = {
+            name: float(info.get("success_rate") or 0.0)
+            for name, info in (summary.get("suites") or {}).items()
+        }
+        return {
+            "total_score": float(summary.get("total_success_rate") or 0.0),
+            "env_scores": suites,
+            "total_episodes": summary.get("total_episodes"),
+            "total_successes": summary.get("total_successes"),
+        }
     sys.path.insert(0, str(EVAL_ROOT))
     from benchmark_worker.scoring import build_score_payload
 
-    summary = json.loads(summary_path.read_text())
-    payload = build_score_payload({}, summary, duration_sec=float(summary.get("duration_s") or 0.0), benchmark=benchmark)
+    payload = build_score_payload(
+        {},
+        summary,
+        duration_sec=float(summary.get("duration_s") or summary.get("wall_time_s") or 0.0),
+        benchmark=benchmark,
+    )
     return payload
 
 

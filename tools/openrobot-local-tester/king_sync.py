@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 LEADERBOARD_URL = "https://api.openroboto.ai/api/v1/leaderboard"
+# Live sim season = LingBot-VLA 2.0. Override with OPENROBOT_COMPETITION=3|4 for real tracks.
+COMPETITION_ID = int(os.environ.get("OPENROBOT_COMPETITION", "2"))
 DASHBOARD_URL = os.environ.get(
     "OPENROBOT_DASHBOARD_API",
     "http://127.0.0.1:8897/api/dashboard",
@@ -21,8 +23,12 @@ KING_META_PATH = os.path.join(CACHE_ROOT, "current_king.json")
 KING_OVERRIDE_PATH = os.path.join(CACHE_ROOT, "king_override.json")
 PEER_REGISTRY_PATH = os.path.join(CACHE_ROOT, "peer_models.json")
 PEER_CACHE_ROOT = os.path.join(CACHE_ROOT, "peer_models")
-CHALLENGER_DIR = "/root/OpenRobot/tmp/pi05-challenger-build"
-BASE_DIR = "/root/OpenRobot/cache/pi05_base_pytorch"
+# Competition-2 king cache (LingBot-VLA 2.0 sharded HF checkpoint)
+KING_LOCAL_DIR = os.path.join(CACHE_ROOT, "lingbot_king_current")
+# Legacy π0.5 path kept for discover_models compatibility
+LEGACY_KING_DIR = os.path.join(CACHE_ROOT, "pi05_king_current")
+CHALLENGER_DIR = "/root/OpenRobot/tmp/lingbot-challenger-build"
+BASE_DIR = "/root/OpenRobot/cache/lingbot_base"
 CHAMPION_MARGIN = 0.01
 MY_HOTKEY_TAIL = "BRVeJ37DuryX"
 
@@ -52,7 +58,7 @@ def _apply_king_override(payload: dict[str, Any]) -> dict[str, Any]:
     ):
         if key in override and override[key] is not None:
             merged[key] = override[key]
-    local_dir = merged.get("local_dir") or os.path.join(CACHE_ROOT, "pi05_king_current")
+    local_dir = merged.get("local_dir") or KING_LOCAL_DIR
     merged["local_dir"] = local_dir
     merged["local_ready"] = _model_dir_ready(local_dir)
     if merged.get("official_score") is not None and merged.get("champion_margin") is not None:
@@ -73,9 +79,13 @@ def _unwrap_v1(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _leaderboard_url() -> str:
+    return f"{LEADERBOARD_URL}?competition={COMPETITION_ID}&limit=100"
+
+
 def fetch_live_king() -> dict[str, Any]:
     """Return current champion row + baseline from public leaderboard."""
-    data = _unwrap_v1(_http_json(LEADERBOARD_URL))
+    data = _unwrap_v1(_http_json(_leaderboard_url()))
     rows = data.get("rows") or []
     king = None
     for row in rows:
@@ -90,26 +100,34 @@ def fetch_live_king() -> dict[str, Any]:
     score = (king or {}).get("score") or {}
     miner = (king or {}).get("miner") or {}
 
-    king_score = float(score.get("mean") or 0.0)
+    mean = score.get("mean")
+    king_score = float(mean) if isinstance(mean, (int, float)) else None
     hf_repo = model.get("hf_repo") or ""
     revision = model.get("revision") or ""
-    local_dir = os.path.join(CACHE_ROOT, "pi05_king_current")
+    local_dir = KING_LOCAL_DIR
 
+    required = (
+        round(king_score + CHAMPION_MARGIN, 6) if king_score is not None else None
+    )
     payload = {
         "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "round_id": data.get("round_id"),
+        "competition_id": data.get("competition") or COMPETITION_ID,
+        "round_id": data.get("round_id") or data.get("competition") or COMPETITION_ID,
+        "base_model_family": "lingbot-vla-2.0",
         "hf_repo": hf_repo,
         "revision": revision,
-        "model_name": model.get("name") or hf_repo.split("/")[-1],
+        "model_name": model.get("name") or (hf_repo.split("/")[-1] if hf_repo else None),
         "display_name": miner.get("display_name") or miner.get("hotkey") or "unknown",
         "hotkey": miner.get("hotkey"),
         "miner_uid": (king or {}).get("miner_uid"),
         "submission_id": (king or {}).get("submission_id"),
         "official_score": king_score,
         "champion_margin": CHAMPION_MARGIN,
-        "required_to_dethrone": round(king_score + CHAMPION_MARGIN, 6),
+        "required_to_dethrone": required,
         "tasks_passed": (king or {}).get("tasks_passed"),
-        "baseline_score": (baseline.get("score") or {}).get("mean"),
+        "baseline_score": (baseline.get("score") or {}).get("mean")
+        if isinstance(baseline.get("score"), dict)
+        else baseline.get("score"),
         "baseline_hf_repo": baseline.get("hf_repo"),
         "local_dir": local_dir,
         "local_ready": _model_dir_ready(local_dir),
@@ -140,7 +158,7 @@ def load_cached_king() -> dict[str, Any] | None:
 
 def fetch_leaderboard() -> dict[str, Any]:
     """Full public leaderboard + normalized miner rows for local eval picker."""
-    data = _unwrap_v1(_http_json(LEADERBOARD_URL))
+    data = _unwrap_v1(_http_json(_leaderboard_url()))
     rows = data.get("rows") or []
     miners: list[dict[str, Any]] = []
     for row in rows:
@@ -176,12 +194,18 @@ def fetch_leaderboard() -> dict[str, Any]:
             "source": "leaderboard",
         })
     baseline = data.get("baseline") or {}
+    baseline_score = (
+        (baseline.get("score") or {}).get("mean")
+        if isinstance(baseline.get("score"), dict)
+        else baseline.get("score")
+    )
     return {
         "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "round_id": data.get("round_id"),
+        "competition_id": data.get("competition") or COMPETITION_ID,
+        "round_id": data.get("round_id") or data.get("competition") or COMPETITION_ID,
         "generated_at": data.get("generated_at"),
         "total": data.get("total") or len(miners),
-        "baseline_score": (baseline.get("score") or {}).get("mean"),
+        "baseline_score": baseline_score,
         "baseline_hf_repo": baseline.get("hf_repo"),
         "champion_margin": CHAMPION_MARGIN,
         "miners": miners,
@@ -206,8 +230,8 @@ def fetch_dashboard_miners() -> dict[str, Any]:
         revision = (row.get("hf_commit") or row.get("revision") or "").strip() or None
         hotkey = row.get("hotkey") or ""
         local_dir = peer_local_dir(hf_repo, revision)
-        # King weights may already live in pi05_king_current
-        king_dir = os.path.join(CACHE_ROOT, "pi05_king_current")
+        # King weights may already live in lingbot_king_current (or legacy path)
+        king_dir = KING_LOCAL_DIR if _model_dir_ready(KING_LOCAL_DIR) else LEGACY_KING_DIR
         is_king = row.get("board_status") == "champion" or row.get("rank") == 1
         is_mine = hotkey.endswith(MY_HOTKEY_TAIL) or row.get("status") == "local"
         ready = _model_dir_ready(local_dir) or (is_king and _model_dir_ready(king_dir))
@@ -462,7 +486,7 @@ def download_hf_model(
     if not meta["local_ready"]:
         raise RuntimeError(
             f"Download finished but checkpoint incomplete under {local_dir} "
-            "(need model.safetensors or params/ + norm_stats)."
+            "(need LingBot shards+index, or π0.5 model.safetensors/params + norm_stats)."
         )
 
     reg = _load_peer_registry()
@@ -478,6 +502,35 @@ def _model_dir_ready(path: str) -> bool:
     # yields Truncated Zstd / broken orbax restores (seen on Roboterr peer).
     if os.path.exists(os.path.join(path, _DOWNLOAD_LOCK)):
         return False
+
+    # LingBot-VLA 2.0 (competition 2): sharded HF export, no norm_stats.
+    has_lingbot_index = os.path.exists(os.path.join(path, "model.safetensors.index.json"))
+    has_lingbot_config = False
+    cfg_path = os.path.join(path, "config.json")
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            mt = str(cfg.get("model_type") or "").lower()
+            arch = " ".join(str(x) for x in (cfg.get("architectures") or [])).lower()
+            has_lingbot_config = "lingbot" in mt or "lingbot" in arch
+        except Exception:
+            has_lingbot_config = False
+    if has_lingbot_index and (has_lingbot_config or os.path.exists(os.path.join(path, "model-00001-of-00006.safetensors"))):
+        # Require index + at least one weight shard present
+        try:
+            with open(os.path.join(path, "model.safetensors.index.json"), "r", encoding="utf-8") as f:
+                index = json.load(f)
+            shards = sorted(set((index.get("weight_map") or {}).values()))
+            if shards and all(os.path.exists(os.path.join(path, s)) for s in shards):
+                return True
+            # Partial download: not ready
+            if shards:
+                return False
+        except Exception:
+            return False
+
+    # Legacy π0.5 / openpi
     has_pt = os.path.exists(os.path.join(path, "model.safetensors"))
     has_jax = os.path.isdir(os.path.join(path, "params"))
     has_stats = (
@@ -488,14 +541,14 @@ def _model_dir_ready(path: str) -> bool:
 
 
 def download_king_model(meta: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Download current king checkpoint into cache/pi05_king_current."""
+    """Download current king checkpoint into cache/lingbot_king_current."""
     meta = meta or fetch_live_king()
     hf_repo = meta.get("hf_repo")
     if not hf_repo:
         raise RuntimeError("No king hf_repo available from leaderboard")
 
     revision = meta.get("revision") or None
-    local_dir = meta.get("local_dir") or os.path.join(CACHE_ROOT, "pi05_king_current")
+    local_dir = meta.get("local_dir") or KING_LOCAL_DIR
     os.makedirs(local_dir, exist_ok=True)
 
     from huggingface_hub import snapshot_download
@@ -515,6 +568,7 @@ def download_king_model(meta: dict[str, Any] | None = None) -> dict[str, Any]:
 
     meta["local_dir"] = local_dir
     meta["local_ready"] = _model_dir_ready(local_dir)
+    meta["base_model_family"] = meta.get("base_model_family") or "lingbot-vla-2.0"
     meta["downloaded_at"] = datetime.now(timezone.utc).isoformat()
     with open(KING_META_PATH, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)

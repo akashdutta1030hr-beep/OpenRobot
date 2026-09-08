@@ -1,0 +1,30 @@
+states:
+- observation.state.end.position:
+    origin_keys:
+    - observation.state:
+        start: 0
+        end: 6
+- observation.state.effector.position:
+    origin_keys:
+    - observation.state:
+        start: 6
+        end: 8
+actions:
+- action.end.position:
+    origin_keys:
+    - action:
+        start: 0
+        end: 6
+    subtract_state: false
+- action.effector.position:
+    origin_keys:
+    - action:
+        start: 6
+        end: 7
+    subtract_state: false
+images:
+- observation.images.camera_top:
+    origin_keys: observation.images.image
+- observation.images.camera_wrist:
+    origin_keys: observation.images.image2
+norm_stats: /data/openpi/axis_v01_task501_fs/lingbot-vla-v2-libero/project/artifacts/norm_stats.json

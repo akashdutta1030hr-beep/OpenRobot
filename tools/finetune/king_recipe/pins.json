@@ -1,0 +1,26 @@
+{
+  "lingbot_vla_v2_git": "951475ae1b1d87553e7dc47c97b53a3d695c0d13",
+  "lingbot_vla_v2_base": {
+    "repo_id": "robbyant/lingbot-vla-v2-6b",
+    "revision": "11c703bf6a5c1f45b3b69168482da11fdbba53d7",
+    "bytes": 28239981618
+  },
+  "libero_dataset": {
+    "repo_id": "lerobot/libero",
+    "revision": "a1aaacb7f6cd6ee5fb43120f673cebb0cfea7dd4",
+    "bytes": 1935512060,
+    "filtering": "none"
+  },
+  "qwen3_vl": {
+    "repo_id": "Qwen/Qwen3-VL-4B-Instruct",
+    "revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+    "usage": "processor_and_tokenizer_only"
+  },
+  "moge": {
+    "repo_id": "Ruicheng/moge-2-vitb-normal",
+    "revision": "54ad3a693e61907ea4633d13dec6ee682fa09419"
+  },
+  "python": "3.12",
+  "torch": "2.8.0",
+  "lerobot": "0.4.2"
+}

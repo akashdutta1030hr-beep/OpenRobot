@@ -1,0 +1,195 @@
+{
+  "dataset_length": 273465,
+  "episode": 0,
+  "first_index": 0,
+  "last_index": 213,
+  "first": {
+    "images": {
+      "shape": [
+        2,
+        256,
+        1536
+      ],
+      "dtype": "torch.float32",
+      "finite": true
+    },
+    "img_masks": {
+      "shape": [
+        2
+      ],
+      "dtype": "torch.bool"
+    },
+    "state": {
+      "shape": [
+        55
+      ],
+      "dtype": "torch.float32",
+      "finite": true
+    },
+    "lang_tokens": {
+      "shape": [
+        72
+      ],
+      "dtype": "torch.int64"
+    },
+    "lang_masks": {
+      "shape": [
+        72
+      ],
+      "dtype": "torch.bool"
+    },
+    "actions": {
+      "shape": [
+        50,
+        55
+      ],
+      "dtype": "torch.float32",
+      "finite": true
+    },
+    "action_is_pad": {
+      "shape": [
+        50
+      ],
+      "dtype": "torch.bool"
+    },
+    "joint_mask": {
+      "shape": [
+        50,
+        55
+      ],
+      "dtype": "torch.bool"
+    },
+    "state_joint_mask": {
+      "shape": [
+        55
+      ],
+      "dtype": "torch.bool"
+    },
+    "action_joint_mask": {
+      "shape": [
+        55
+      ],
+      "dtype": "torch.bool"
+    },
+    "image_grid_thw": {
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "torch.int64"
+    },
+    "pil_images": {
+      "shape": [
+        2,
+        3,
+        256,
+        256
+      ],
+      "dtype": "torch.uint8"
+    },
+    "future_pil_images": {
+      "shape": [
+        2,
+        3,
+        256,
+        256
+      ],
+      "dtype": "torch.uint8"
+    }
+  },
+  "last": {
+    "images": {
+      "shape": [
+        2,
+        256,
+        1536
+      ],
+      "dtype": "torch.float32",
+      "finite": true
+    },
+    "img_masks": {
+      "shape": [
+        2
+      ],
+      "dtype": "torch.bool"
+    },
+    "state": {
+      "shape": [
+        55
+      ],
+      "dtype": "torch.float32",
+      "finite": true
+    },
+    "lang_tokens": {
+      "shape": [
+        72
+      ],
+      "dtype": "torch.int64"
+    },
+    "lang_masks": {
+      "shape": [
+        72
+      ],
+      "dtype": "torch.bool"
+    },
+    "actions": {
+      "shape": [
+        50,
+        55
+      ],
+      "dtype": "torch.float32",
+      "finite": true
+    },
+    "action_is_pad": {
+      "shape": [
+        50
+      ],
+      "dtype": "torch.bool"
+    },
+    "joint_mask": {
+      "shape": [
+        50,
+        55
+      ],
+      "dtype": "torch.bool"
+    },
+    "state_joint_mask": {
+      "shape": [
+        55
+      ],
+      "dtype": "torch.bool"
+    },
+    "action_joint_mask": {
+      "shape": [
+        55
+      ],
+      "dtype": "torch.bool"
+    },
+    "image_grid_thw": {
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "torch.int64"
+    },
+    "pil_images": {
+      "shape": [
+        2,
+        3,
+        256,
+        256
+      ],
+      "dtype": "torch.uint8"
+    },
+    "future_pil_images": {
+      "shape": [
+        2,
+        3,
+        256,
+        256
+      ],
+      "dtype": "torch.uint8"
+    }
+  },
+  "last_padding_count": 49
+}

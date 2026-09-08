@@ -122,8 +122,9 @@ async def _get(
         if optional:
             return None
         raise
-    if resp.status_code in {401, 403, 404, 502, 503, 504}:
-        if optional or resp.status_code == 404:
+    # 410 = retired season endpoints (e.g. /api/v1/rounds/current)
+    if resp.status_code in {401, 403, 404, 410, 502, 503, 504}:
+        if optional or resp.status_code in {404, 410}:
             return None
     if optional and resp.status_code >= 400:
         return None
@@ -432,14 +433,20 @@ async def fetch_submission_detail(
 
 
 async def _fetch_submission_history(
-    client: httpx.AsyncClient, api_key: str
+    client: httpx.AsyncClient,
+    api_key: str,
+    *,
+    competition_id: int | None = None,
 ) -> list[dict[str, Any]]:
     """Full submission history (matches openroboto.ai queue table)."""
+    params: dict[str, Any] = {"limit": 200}
+    if competition_id is not None:
+        params["competition"] = competition_id
     payload = await _get(
         client,
         "/api/v1/submissions/history",
         api_key=api_key,
-        params={"limit": 200},
+        params=params,
         optional=True,
     )
     inner = _unwrap_v1_payload(payload)
@@ -720,10 +727,13 @@ async def build_dashboard(force: bool = False) -> dict:
         global _public_key
         _public_key = api_key
 
+        competition_id = int(settings.competition_id)
+        comp_params = {"competition": competition_id}
+
         (
             health,
-            current,
-            rounds,
+            competitions,
+            competition_detail,
             leaderboard,
             queue,
             weights,
@@ -736,10 +746,10 @@ async def build_dashboard(force: bool = False) -> dict:
             history_list,
         ) = await asyncio.gather(
             _get(client, "/health", optional=True),
-            _get(client, "/api/v1/rounds/current", api_key=api_key),
-            _get(client, "/api/v1/rounds", api_key=api_key, params={"limit": 20}, optional=True),
-            _get(client, "/api/v1/leaderboard", api_key=api_key, params={"limit": 100}),
-            _get(client, "/api/v1/queue/status", api_key=api_key),
+            _get(client, "/api/v1/competitions", api_key=api_key, optional=True),
+            _get(client, f"/api/v1/competitions/{competition_id}", api_key=api_key, optional=True),
+            _get(client, "/api/v1/leaderboard", api_key=api_key, params={**comp_params, "limit": 100}),
+            _get(client, "/api/v1/queue/status", api_key=api_key, params=comp_params, optional=True),
             # Legacy endpoints may 401/502; never fail the whole dashboard on them.
             _get(client, "/api/weights", api_key=api_key, optional=True),
             _get(client, "/api/scores", api_key=api_key, optional=True),
@@ -748,16 +758,56 @@ async def build_dashboard(force: bool = False) -> dict:
             _get(client, "/api/v1/scan-rejections", optional=True),
             _get(client, "/api/v1/benchmark/meta", api_key=api_key, optional=True),
             _get(client, "/api/v1/benchmark/queue", api_key=api_key, optional=True),
-            _fetch_submission_history(client, api_key),
+            _fetch_submission_history(client, api_key, competition_id=competition_id),
         )
 
         weights = weights or {}
         scores = scores or {}
-        current = _unwrap_v1_payload(current) or {}
-        rounds = _unwrap_v1_payload(rounds) or {}
+        competitions_payload = _unwrap_v1_payload(competitions)
+        competition_obj = _unwrap_v1_payload(competition_detail) or {}
+        if not competition_obj and isinstance(competitions_payload, list):
+            competition_obj = next(
+                (c for c in competitions_payload if isinstance(c, dict) and c.get("id") == competition_id),
+                {},
+            ) or {}
         leaderboard = _unwrap_v1_payload(leaderboard) or {}
         queue = _unwrap_v1_payload(queue) or {}
         rejections = _normalize_rejections(rejections)
+
+        # Compatibility shim: UI still expects a "round" object. Map competition + champion.
+        lb_rows_preview = (leaderboard or {}).get("rows") or []
+        champion_row = next(
+            (r for r in lb_rows_preview if isinstance(r, dict) and (r.get("status") == "champion" or r.get("rank") == 1)),
+            lb_rows_preview[0] if lb_rows_preview else None,
+        )
+        champ_score = ((champion_row or {}).get("score") or {}).get("mean")
+        champ_model = (champion_row or {}).get("model") or {}
+        fee = ((competition_obj or {}).get("params") or {}).get("fee") or {}
+        current = {
+            "round": {
+                "id": competition_id,
+                "competition_id": competition_id,
+                "label": (competition_obj or {}).get("label"),
+                "track": (competition_obj or {}).get("track"),
+                "base_model_family": (competition_obj or {}).get("base_model_family"),
+                "status": (competition_obj or {}).get("status") or control.get("status"),
+                "submission_count": ((queue or {}).get("summary") or {}).get("total"),
+                "champion_margin": settings.champion_margin_default,
+                "payment": {"burn_rate_tao": fee.get("amount_tao"), "kind": fee.get("kind")},
+                "champion": {
+                    "score": champ_score,
+                    "hf_repo": champ_model.get("hf_repo"),
+                    "revision": champ_model.get("revision"),
+                    "model_name": champ_model.get("name"),
+                    "hotkey": ((champion_row or {}).get("miner") or {}).get("hotkey"),
+                    "submission_id": (champion_row or {}).get("submission_id"),
+                },
+            }
+        }
+        rounds = {
+            "competitions": competitions_payload if isinstance(competitions_payload, list) else [],
+            "active_competition_id": competition_id,
+        }
 
         queue_tasks = (queue or {}).get("tasks") or []
         lb_rows = (leaderboard or {}).get("rows") or []
@@ -934,6 +984,8 @@ async def build_dashboard(force: bool = False) -> dict:
                 "dataset": control.get("dataset"),
                 "training": control.get("training"),
             },
+            "competition_id": competition_id,
+            "competition": competition_obj or None,
             "round": (current or {}).get("round"),
             "rounds": rounds,
             "benchmark_meta": meta,

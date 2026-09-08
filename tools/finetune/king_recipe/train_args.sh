@@ -1,0 +1,1 @@
+declare -a EXTRA_ARGS=([0]="--train.output_dir" [1]="/dev/shm/fs-lingbot-vla-v2-libero-full/checkpoints/full" [2]="--train.micro_batch_size" [3]="8" [4]="--train.gradient_accumulation_steps" [5]="1" [6]="--train.global_batch_size" [7]="64" [8]="--train.max_steps" [9]="30000" [10]="--train.save_steps" [11]="6000" [12]="--data.num_workers" [13]="4")

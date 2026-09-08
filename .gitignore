@@ -49,3 +49,8 @@ archive/**/my_miner*.json
 .idea/
 .vscode/
 
+
+# Datagen / migration heavies (backed up to HF instead)
+data/
+temps/
+third_party/

@@ -29,6 +29,8 @@ EXTERNAL_RUN_ID = "live-external-challenger"
 
 def _friendly_model_name(run_dir: Path) -> str:
     name = run_dir.name
+    if "lingbot_king" in name or name.startswith("king_lingbot") or "lingbot_local" in name:
+        return "Current King (LingBot local)"
     if "pi05_king_current" in name or name.startswith("pi05_king_"):
         return "Current King (local)"
     if "grpo-real-v2" in name or "grpo_real_v2" in name or "challenger-grpo-real-v2" in name:
@@ -141,7 +143,8 @@ def _is_live(stats: dict) -> bool:
     finished = int(stats.get("finished_tasks") or 0)
     in_prog = int(stats.get("in_progress_tasks") or 0)
     trials = int(stats.get("live_trials") or 0)
-    if finished >= 160 and in_prog == 0:
+    total = max(1, int(stats.get("total_tasks") or 40))
+    if finished >= total and in_prog == 0:
         return False
     run_dir = stats.get("run_dir")
     if run_dir:
@@ -192,7 +195,7 @@ def _upsert_external_run(db: dict, run_dir: Path, stats: dict, king: float, need
                         (stats.get("finished_tasks") or 0)
                         + 0.5 * (stats.get("in_progress_tasks") or 0)
                     )
-                    / max(1, stats.get("total_tasks") or 160)
+                    / max(1, stats.get("total_tasks") or 40)
                     * 100,
                 )
             )
@@ -205,7 +208,7 @@ def _upsert_external_run(db: dict, run_dir: Path, stats: dict, king: float, need
         "live_rate": float(rate) if rate is not None else None,
         "live_meta": (
             f"{stats.get('live_successes', 0)}/{stats.get('live_trials', 0)} trials · "
-            f"tasks {stats.get('finished_tasks', 0)}/{stats.get('total_tasks', 160)} · "
+            f"tasks {stats.get('finished_tasks', 0)}/{stats.get('total_tasks', 40)} · "
             f"need {need:.1%} · partial"
         ),
         "live_above_bar": bool(est is not None and est >= need),
@@ -219,7 +222,7 @@ def _upsert_external_run(db: dict, run_dir: Path, stats: dict, king: float, need
         "beats_king": bool(est is not None and est > king) if est is not None else None,
         "logs": [
             f"Live external eval: {run_dir}",
-            f"tasks {stats.get('finished_tasks', 0)}/{stats.get('total_tasks', 160)}",
+            f"tasks {stats.get('finished_tasks', 0)}/{stats.get('total_tasks', 40)}",
             f"estimate={est}",
         ],
     }
@@ -282,7 +285,8 @@ def tick() -> str:
     # Fast path for UI / companion API — reuse collect_live stats (avoid double scan).
     finished = int(stats.get("finished_tasks") or 0)
     in_prog = int(stats.get("in_progress_tasks") or 0)
-    live = finished < 160 and (
+    total = max(1, int(stats.get("total_tasks") or 160))
+    live = finished < total and (
         in_prog > 0 or (stats.get("live_trials") or 0) > 0 or _is_live(stats)
     )
     write_cache(
@@ -294,12 +298,12 @@ def tick() -> str:
             "delta_vs_required": (est - need) if est is not None else None,
             "above_bar": bool(est is not None and est >= need),
             "live": live,
-            "progress_pct": min(99, int(round(finished / 160 * 100))) if finished < 160 else 100,
+            "progress_pct": min(99, int(round(finished / total * 100))) if finished < total else 100,
         }
     )
     meta = (
         f"{stats.get('live_successes', 0)}/{stats.get('live_trials', 0)} trials · "
-        f"tasks {stats.get('finished_tasks', 0)}/{stats.get('total_tasks', 160)} · "
+        f"tasks {stats.get('finished_tasks', 0)}/{stats.get('total_tasks', total)} · "
         f"need {need:.1%} · partial"
     )
     suite_scores = _suite_scores_from_live(stats)
@@ -328,8 +332,9 @@ def tick() -> str:
         if suite_scores:
             r["suite_scores"] = suite_scores
         finished = int(stats.get("finished_tasks") or 0)
+        total = max(1, int(stats.get("total_tasks") or 40))
         if finished:
-            r["progress"] = max(int(r.get("progress") or 0), int(min(95, finished / 160 * 100)))
+            r["progress"] = max(int(r.get("progress") or 0), int(min(95, finished / total * 100)))
 
     # Mirror external eval (auto_eval_v10 etc.) — always upsert live external card.
     if not owned:

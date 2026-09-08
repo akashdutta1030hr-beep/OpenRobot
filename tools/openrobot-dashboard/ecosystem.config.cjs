@@ -5,7 +5,18 @@ const root = __dirname;
 const backend = path.join(root, "backend");
 const frontend = path.join(root, "frontend");
 const localBin = path.join(os.homedir(), ".local", "bin");
-const node22 = path.join(os.homedir(), ".local", "node-v22.12.0-linux-x64", "bin", "node");
+const nodeBin =
+  process.env.OR_DASH_NODE ||
+  [
+    path.join(os.homedir(), ".local", "node-v22.12.0-linux-x64", "bin", "node"),
+    "/usr/bin/node",
+  ].find((p) => {
+    try {
+      return require("fs").existsSync(p);
+    } catch {
+      return false;
+    }
+  }) || "node";
 
 const API_HOST = process.env.OR_DASH_API_HOST || "127.0.0.1";
 const API_PORT = process.env.OR_DASH_API_PORT || "8897";
@@ -35,7 +46,7 @@ module.exports = {
       cwd: frontend,
       script: path.join(frontend, "node_modules/vite/bin/vite.js"),
       args: `--host ${UI_HOST} --port ${UI_PORT}`,
-      interpreter: node22,
+      interpreter: nodeBin,
       autorestart: true,
       max_restarts: 20,
       min_uptime: "5s",

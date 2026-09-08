@@ -1,0 +1,27 @@
+{
+  "fetched_at": "2026-09-08T11:54:39.410601+00:00",
+  "competition_id": 2,
+  "round_id": 2,
+  "base_model_family": "lingbot-vla-2.0",
+  "hf_repo": "ApexUltron/pi05-KsYerY3Q8siH",
+  "revision": "4ac5fea918107a26ba525e3d1b6bdbe615d4ee72",
+  "model_name": "pi05-KsYerY3Q8siH",
+  "display_name": "ApexUltron (live king)",
+  "hotkey": "5E1tZvytHmqFgPKkbH9GgLV4uo2x1EZWJKGHKsYerY3Q8siH",
+  "miner_uid": 36,
+  "submission_id": "task_5E1tZvytHmqFgPKkbH9GgLV4uo2x1EZWJKGHKsYerY3Q8siH_r2_v1",
+  "official_score": 0.7882,
+  "champion_margin": 0.01,
+  "required_to_dethrone": 0.7982,
+  "tasks_passed": {
+    "passed": 6,
+    "total": 6
+  },
+  "baseline_score": 0.285833,
+  "baseline_hf_repo": "openroboto-ai/lingbot-vla-v2-6b-libero",
+  "local_dir": "/root/OpenRobot/cache/lingbot_king_current",
+  "local_ready": true,
+  "hf_url": "https://huggingface.co/ApexUltron/pi05-KsYerY3Q8siH/tree/4ac5fea918107a26ba525e3d1b6bdbe615d4ee72",
+  "note": "Pinned competition-2 LingBot king for local eval",
+  "override_active": true
+}
