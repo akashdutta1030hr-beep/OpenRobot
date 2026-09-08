@@ -67,7 +67,15 @@ Short, low-LR, full-weight FT of the king checkpoint, anchored by owner data:
 
 GPU auto-scaling is built into `run_finetune.sh`: micro_bs 8 on ≥75GB cards
 (H100/A100-80G, no grad ckpt), 4 on 40GB (grad ckpt on), 1 on 24GB. Any GPU
-count works; grad accumulation keeps global batch at 64. 8×H100 ≈ **3–6 h**.
+count works; grad accumulation picks the closest achievable global batch to
+64 (exact on 1/2/4/8× cards; e.g. 6×80G → 48). 8×H100 ≈ **3–6 h**.
+
+**Norm-stats plumbing (do not “simplify”):** at the pinned lingbot commit the
+*training* dataset loads norms from `robot_configs/<data_name>.yaml` key
+`norm_stats:` — `data.norm_stats_file` is accepted by the CLI but unused by
+the dataset builder. `run_finetune.sh` therefore renders a copy of
+`king_recipe/robot_configs/` with our frozen JSON path. Do not point training
+at the king’s original `/data/openpi/...` path.
 
 To weight self-play 2× (round-1 variant worth trying): duplicate its line in
 `corpus/train_tasks.txt`:

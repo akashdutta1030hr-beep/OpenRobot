@@ -28,15 +28,24 @@ Do this, in order:
 1. Read OPTIMIZATION.md fully before running anything.
 2. export HF_TOKEN=<HF_TOKEN> (session env only — never write it into a file),
    then run: WORKSPACE=/data/challenger bash tools/finetune/setup_finetune_machine.sh
-   This downloads ~40 GB of models/teachers/datasets and builds the training
-   venv. If any download or dependency fails, fix the environment (missing
-   system packages, CUDA/torch wheel mismatch, python3.12 availability) and
-   re-run — the script is resume-safe. If corpus/hf_backup has only
-   staging.tar and no lerobot/ folder, the script converts it automatically
-   (takes ~2-3 h; that is expected, let it run).
+   This downloads ~40+ GB of models/teachers/datasets and builds the FULL
+   conda training env (lingbotvla: torch 2.8.0 + flash-attn 2.8.3 + lerobot
+   0.4.2 + depth teachers). If conda is missing it bootstraps miniconda into
+   the workspace. Resume-safe — re-run on failure. Most common failure:
+   flash-attn source build (needs nvcc). Fix by downloading a prebuilt wheel
+   for torch2.8/cu12/cp312 from Dao-AILab/flash-attention releases and:
+     FLASH_ATTN_WHEEL=/path/to.whl bash lingbot-vla-v2/tools/create_train_env.sh \
+       --env-name lingbotvla --resume
+   then re-run setup. Prefer the HF backup's lerobot/ folder (already there);
+   only if missing does it convert staging.tar (~2-3 h).
 3. Sanity-check before training: confirm models/king_ckpt has 6 safetensors
-   shards + training/norm_stats.json; models/base has depth/ and dino_video/;
-   corpus/train_tasks.txt lists exactly two dataset paths that exist.
+   shards; models/base has depth/ and dino_video/; corpus/train_tasks.txt
+   lists exactly two THIS-machine paths that both exist (setup rewrites it —
+   ignore any train_tasks.txt inside hf_backup). After run_finetune.sh starts
+   it prints "[ft] robot_configs rendered" — verify
+   output/robot_configs/libero.yaml points norm_stats: at the frozen
+   king_recipe/norm_stats.json (training reads norm stats from the robot
+   config, NOT from data.norm_stats_file).
 4. Launch training in a way that survives disconnects (tmux/nohup/pm2):
    WORKSPACE=/data/challenger bash tools/finetune/run_finetune.sh
    Verify it prints the expected GPU line (on 8xH100: micro_bs=8 grad_accum=1

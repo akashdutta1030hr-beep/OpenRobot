@@ -28,22 +28,55 @@ MOGE_REPO=Ruicheng/moge-2-vitb-normal  ; MOGE_REV=54ad3a693e61907ea4633d13dec6ee
 OWNER_REPO=lerobot/libero              ; OWNER_REV=a1aaacb7f6cd6ee5fb43120f673cebb0cfea7dd4
 SELFPLAY_REPO=SniperMinion/Lingbot     # private; our generated dataset + recipe backup
 
-# ── 1. LingBot repo @ pin + our patch + training venv ────────────────
+# ── 1. LingBot repo @ pin + our patch + training env ─────────────────
 if [ ! -d lingbot-vla-v2 ]; then
   git clone https://github.com/Robbyant/lingbot-vla-v2.git
   git -C lingbot-vla-v2 checkout "$LINGBOT_GIT"
   git -C lingbot-vla-v2 apply "$REPO_ROOT/migration/patches/lingbot-vla-v2.patch" || \
-    echo "WARN: lingbot patch failed; only needed for local (non-flash-attn) eval, training is unaffected"
+    echo "WARN: lingbot patch failed; only needed for machines without flash-attn (adds eager fallbacks)"
 fi
-if [ ! -d lingbot-vla-v2/.venv ]; then
-  ( cd lingbot-vla-v2 && bash tools/create_train_env.sh || {
-      python3.12 -m venv .venv && source .venv/bin/activate && \
-      pip install torch==2.8.0 && pip install -e . && \
-      pip install "lerobot @ https://github.com/huggingface/lerobot/archive/refs/tags/v0.4.2.tar.gz" \
-                  opencv-python-headless sentencepiece protobuf huggingface_hub
-    } )
+
+# The upstream env script (tools/create_train_env.sh) is CONDA-based and builds
+# the COMPLETE training env: torch 2.8.0 stack, flash-attn 2.8.3, lerobot 0.4.2,
+# and the depth/video teacher packages (moge, mdm, utils3d) that training
+# imports at startup. A plain pip venv is NOT sufficient. If conda is missing,
+# bootstrap miniconda into the workspace first.
+find_train_py () {
+  for c in "$WORKSPACE/lingbot-vla-v2/.venv/bin/python" \
+           "$WORKSPACE/miniconda3/envs/lingbotvla/bin/python" \
+           "$HOME/miniconda3/envs/lingbotvla/bin/python" \
+           "$HOME/anaconda3/envs/lingbotvla/bin/python" \
+           "${CONDA_PREFIX_ROOT:-/opt/conda}/envs/lingbotvla/bin/python"; do
+    [ -x "$c" ] && { echo "$c"; return 0; }
+  done
+  command -v conda >/dev/null 2>&1 && {
+    local p; p="$(conda env list 2>/dev/null | awk '/lingbotvla/{print $NF}')/bin/python"
+    [ -x "$p" ] && { echo "$p"; return 0; }
+  }
+  return 1
+}
+
+if ! PY="$(find_train_py)"; then
+  if ! command -v conda >/dev/null 2>&1; then
+    echo "[setup] conda not found — bootstrapping miniconda into $WORKSPACE/miniconda3"
+    curl -fsSL https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -o /tmp/miniconda.sh
+    bash /tmp/miniconda.sh -b -p "$WORKSPACE/miniconda3"
+    export PATH="$WORKSPACE/miniconda3/bin:$PATH"
+    source "$WORKSPACE/miniconda3/etc/profile.d/conda.sh"
+  fi
+  # FLASH_ATTN_WHEEL=... may be exported to skip the slow source build.
+  ( cd lingbot-vla-v2 && bash tools/create_train_env.sh --env-name lingbotvla ) || {
+    echo "ERROR: create_train_env.sh failed. Most common cause: flash-attn source"
+    echo "build (needs nvcc). Fix: download a prebuilt wheel for torch2.8/cu12/cp312"
+    echo "from https://github.com/Dao-AILab/flash-attention/releases and re-run with:"
+    echo "  FLASH_ATTN_WHEEL=/path/to/wheel bash tools/create_train_env.sh --env-name lingbotvla --resume"
+    exit 1
+  }
+  PY="$(find_train_py)" || { echo "ERROR: lingbotvla env not found after create_train_env.sh"; exit 1; }
 fi
-PY="$WORKSPACE/lingbot-vla-v2/.venv/bin/python"
+echo "[setup] training python: $PY"
+# run_finetune.sh discovers the env the same way; also drop a pointer file.
+echo "$PY" > "$WORKSPACE/.train_python"
 
 # ── 2. models: king init, base teachers, qwen processor, moge ────────
 dl () {  # dl <repo> <rev> <dest> [--include ...]
@@ -86,6 +119,23 @@ else
     --root "$WORKSPACE/corpus/king_selfplay_v1" \
     --repo-id king_selfplay_v1
 fi
+
+# Always rewrite train_tasks.txt with THIS machine's absolute paths
+# (HF backup's train_tasks.txt points at the data-gen machine — ignore it).
+cat > corpus/train_tasks.txt <<EOF
+libero $WORKSPACE/corpus/owner_libero
+libero $WORKSPACE/corpus/king_selfplay_v1
+EOF
+echo "[setup] wrote corpus/train_tasks.txt:"
+cat corpus/train_tasks.txt
+
+# Sanity: datasets + king shards present
+[ -d corpus/owner_libero/meta ] || { echo "ERROR: owner_libero missing meta/"; exit 1; }
+[ -d corpus/king_selfplay_v1/meta ] || { echo "ERROR: king_selfplay_v1 missing meta/"; exit 1; }
+NSAF=$(ls models/king_ckpt/model-*-of-*.safetensors 2>/dev/null | wc -l)
+[ "$NSAF" -eq 6 ] || { echo "ERROR: expected 6 king safetensor shards, got $NSAF"; exit 1; }
+[ -f models/king_ckpt/training/norm_stats.json ] || \
+  echo "WARN: king_ckpt/training/norm_stats.json missing (we use king_recipe/norm_stats.json for FT)"
 
 echo "════════════════════════════════════════════════════════════"
 echo "Setup complete. Launch training with:"
