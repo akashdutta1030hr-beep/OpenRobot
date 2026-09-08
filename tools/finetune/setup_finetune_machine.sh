@@ -72,13 +72,15 @@ PYEOF
 # Use pre-converted LeRobot dataset if the backup has it; else convert staging.
 if [ -d corpus/hf_backup/lerobot/king_selfplay_v1/meta ]; then
   ln -sfn "$WORKSPACE/corpus/hf_backup/lerobot/king_selfplay_v1" corpus/king_selfplay_v1
-elif [ -d corpus/hf_backup/staging ]; then
+else
+  if [ ! -d corpus/hf_backup/staging ] && [ -f corpus/hf_backup/staging.tar ]; then
+    tar -xf corpus/hf_backup/staging.tar -C corpus/hf_backup/
+  fi
+  [ -d corpus/hf_backup/staging ] || { echo "ERROR: backup has neither lerobot/ nor staging"; exit 1; }
   "$PY" "$REPO_ROOT/tools/datagen/convert_to_lerobot.py" \
     --staging corpus/hf_backup/staging \
     --root "$WORKSPACE/corpus/king_selfplay_v1" \
     --repo-id king_selfplay_v1
-else
-  echo "ERROR: backup dataset has neither lerobot/ nor staging/"; exit 1
 fi
 
 echo "════════════════════════════════════════════════════════════"
