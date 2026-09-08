@@ -69,10 +69,14 @@ EOF
   echo "[ft] wrote $TRAIN_TASKS_TXT:"; cat "$TRAIN_TASKS_TXT"
 fi
 
-# ── render config + launch ───────────────────────────────────────────
+# ── render config + launch (python expandvars: no envsubst dependency) ──
 mkdir -p "$OUTPUT_DIR"
 CFG="$OUTPUT_DIR/finetune_rendered.yaml"
-envsubst < "$SCRIPT_DIR/finetune_libero_selfplay.template.yaml" > "$CFG"
+python3 -c 'import os,sys; sys.stdout.write(os.path.expandvars(sys.stdin.read()))' \
+  < "$SCRIPT_DIR/finetune_libero_selfplay.template.yaml" > "$CFG"
+if rg -q '\$\{' "$CFG" 2>/dev/null || grep -q '\${' "$CFG"; then
+  echo "[ft] ERROR: unresolved placeholders in $CFG:"; grep -n '\${' "$CFG"; exit 1
+fi
 echo "[ft] rendered config -> $CFG"
 
 cd "$LINGBOT_REPO"

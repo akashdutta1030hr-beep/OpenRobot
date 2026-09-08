@@ -9,6 +9,10 @@
 # for:  WORKSPACE=... bash run_finetune.sh
 set -euo pipefail
 
+if [ -z "${HF_TOKEN:-}" ]; then
+  echo "ERROR: export HF_TOKEN=hf_... first (needed for the private SniperMinion/Lingbot dataset)"; exit 1
+fi
+
 WORKSPACE="${WORKSPACE:-$(pwd)/challenger_ws}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"

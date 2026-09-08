@@ -3,7 +3,7 @@
 # changes: warm start from the KING (not the base), lower LR, fewer steps, frequent
 # checkpoints, image augmentation on.
 #
-# ${VAR} placeholders are substituted by run_finetune.sh (envsubst). Do not run
+# Dollar-brace placeholders are substituted by run_finetune.sh. Do not run
 # this file directly.
 model:
   model_path: ${KING_CKPT}
