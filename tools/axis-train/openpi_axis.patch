@@ -1,0 +1,296 @@
+diff --git a/src/openpi/policies/axis_policy.py b/src/openpi/policies/axis_policy.py
+new file mode 100644
+index 0000000..a6dcb40
+--- /dev/null
++++ b/src/openpi/policies/axis_policy.py
+@@ -0,0 +1,78 @@
++"""AXIS Franka (SN80 competition 6) policy transforms.
++
++Reconstructed from the published baseline `Fisher-Wang/pi05-axis-v0.2-all30-40p50`:
++one RGB camera (`camera0`, rendered 256x256), 9D joint state and 9D **absolute**
++joint-position targets, both ordered [finger_1, finger_2, arm_joint_1..7].
++
++Absolute, not delta: the baseline's action norm stats have state-like means
++(e.g. joint 4 ≈ -1.95 rad), which is only possible if normalization saw absolute
++targets — so no DeltaActions transform sits in front of it.
++"""
++
++import dataclasses
++import os
++
++import einops
++import numpy as np
++
++from openpi import transforms
++from openpi.models import model as _model
++
++AXIS_DIM = 9
++
++
++def make_axis_example() -> dict:
++    return {
++        "observation/image": np.random.randint(256, size=(256, 256, 3), dtype=np.uint8),
++        "observation/state": np.random.rand(AXIS_DIM).astype(np.float32),
++        "prompt": "Grab Can",
++    }
++
++
++def _parse_image(image) -> np.ndarray:
++    image = np.asarray(image)
++    if np.issubdtype(image.dtype, np.floating):
++        image = (255 * image).astype(np.uint8)
++    if image.shape[0] == 3:
++        image = einops.rearrange(image, "c h w -> h w c")
++    return image
++
++
++@dataclasses.dataclass(frozen=True)
++class AxisInputs(transforms.DataTransformFn):
++    model_type: _model.ModelType
++
++    def __call__(self, data: dict) -> dict:
++        base_image = _parse_image(data["observation/image"])
++        # AXIS serves a single camera. Default: wrist slots are masked padding. AXIS_INPUT_MODE=replicate
++        # copies camera0 into every slot, unmasked — our reading of the base checkpoint's metadata
++        # flag `initialization: upstream-replicated-input`; kept switchable until prod settles it.
++        mode = os.environ.get("AXIS_INPUT_MODE", "pad")
++        # "mixed" (training only): pick per sample, so the fine-tune stays robust to whichever handling
++        # the evaluator applies — the base is insensitive to it, and a pad-only fine-tune was not.
++        replicate = mode == "replicate" or (mode == "mixed" and np.random.random() < 0.5)
++        pad_mask = np.True_ if self.model_type == _model.ModelType.PI0_FAST else np.False_
++        inputs = {
++            "state": np.asarray(data["observation/state"], dtype=np.float32),
++            "image": {
++                "base_0_rgb": base_image,
++                "left_wrist_0_rgb": base_image if replicate else np.zeros_like(base_image),
++                "right_wrist_0_rgb": base_image if replicate else np.zeros_like(base_image),
++            },
++            "image_mask": {
++                "base_0_rgb": np.True_,
++                "left_wrist_0_rgb": np.True_ if replicate else pad_mask,
++                "right_wrist_0_rgb": np.True_ if replicate else pad_mask,
++            },
++        }
++        if "actions" in data:
++            inputs["actions"] = np.asarray(data["actions"], dtype=np.float32)
++        if "prompt" in data:
++            inputs["prompt"] = data["prompt"]
++        return inputs
++
++
++@dataclasses.dataclass(frozen=True)
++class AxisOutputs(transforms.DataTransformFn):
++    def __call__(self, data: dict) -> dict:
++        return {"actions": np.asarray(data["actions"][..., :AXIS_DIM])}
+diff --git a/src/openpi/training/config.py b/src/openpi/training/config.py
+index 4ca47e1..d86d31a 100644
+--- a/src/openpi/training/config.py
++++ b/src/openpi/training/config.py
+@@ -18,6 +18,7 @@ import openpi.models.pi0_config as pi0_config
+ import openpi.models.pi0_fast as pi0_fast
+ import openpi.models.tokenizer as _tokenizer
+ import openpi.policies.aloha_policy as aloha_policy
++import openpi.policies.axis_policy as axis_policy
+ import openpi.policies.droid_policy as droid_policy
+ import openpi.policies.libero_policy as libero_policy
+ import openpi.shared.download as _download
+@@ -355,6 +356,41 @@ class LeRobotLiberoDataConfig(DataConfigFactory):
+         )
+ 
+ 
++@dataclasses.dataclass(frozen=True)
++class LeRobotAxisDataConfig(DataConfigFactory):
++    """AXIS Franka (SN80 c6): one camera, 9D joint state, 9D absolute joint targets.
++
++    Dataset keys (our converter writes these): `image` (camera0 RGB), `state` (9),
++    `actions` (9), task string -> prompt.
++    """
++
++    @override
++    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
++        repack_transform = _transforms.Group(
++            inputs=[
++                _transforms.RepackTransform(
++                    {
++                        "observation/image": "image",
++                        "observation/state": "state",
++                        "actions": "actions",
++                        "prompt": "prompt",
++                    }
++                )
++            ]
++        )
++        data_transforms = _transforms.Group(
++            inputs=[axis_policy.AxisInputs(model_type=model_config.model_type)],
++            outputs=[axis_policy.AxisOutputs()],
++        )
++        model_transforms = ModelTransformFactory()(model_config)
++        return dataclasses.replace(
++            self.create_base_config(assets_dirs, model_config),
++            repack_transforms=repack_transform,
++            data_transforms=data_transforms,
++            model_transforms=model_transforms,
++        )
++
++
+ @dataclasses.dataclass(frozen=True)
+ class RLDSDroidDataConfig(DataConfigFactory):
+     """
+@@ -740,6 +776,157 @@ _CONFIGS = [
+         # Turn off EMA for LoRA finetuning.
+         ema_decay=None,
+     ),
++    #
++    # SN80 competition 6 (AXIS v1.0). Reconstructed from the baseline checkpoint's
++    # axis_vla_metadata.json: pi0.5, discrete state input, batch 24, cosine 5e-5 -> 1e-5,
++    # 200 warmup. Norm stats are the baseline's own (frozen), never recomputed.
++    # AXIS_BASE_CKPT / AXIS_REPO_ID are overridable on the CLI (--weight-loader.params-path, --data.repo-id).
++    #
++    TrainConfig(
++        name="pi05_axis_joint",
++        model=pi0_config.Pi0Config(pi05=True, action_horizon=10, discrete_state_input=True),
++        data=LeRobotAxisDataConfig(
++            repo_id="local/axis_c6",
++            assets=AssetsConfig(
++                assets_dir="/data/axis/pi05-axis-v0.2-all30-40p50/assets",
++                asset_id="axis-v0.1-task501-runtime-v1",
++            ),
++            base_config=DataConfig(prompt_from_task=True),
++        ),
++        batch_size=24,
++        lr_schedule=_optimizer.CosineDecaySchedule(
++            warmup_steps=200,
++            peak_lr=5e-5,
++            decay_steps=3_000,
++            decay_lr=1e-5,
++        ),
++        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
++        ema_decay=0.999,
++        weight_loader=weight_loaders.CheckpointWeightLoader("/data/axis/pi05-axis-v0.2-all30-40p50/params"),
++        num_train_steps=3_000,
++        save_interval=500,
++        keep_period=500,
++    ),
++    #
++    # Fine-tune of the season's base (Fisher-Wang 74.67% model; public byte-identical copy
++    # RealTrainer/pi0.5-AFtNzG5pCwyA) on sim-generated kitchen demos. Low LR, short run:
++    # nudge the weak long-horizon tasks without forgetting tabletop skills we cannot simulate.
++    #
++    TrainConfig(
++        name="pi05_axis_joint_ft74",
++        model=pi0_config.Pi0Config(pi05=True, action_horizon=10, discrete_state_input=True),
++        data=LeRobotAxisDataConfig(
++            repo_id="local/axis_c6_v1",
++            assets=AssetsConfig(
++                assets_dir="/data/axis/copy-74p67/assets",
++                asset_id="axis-v0.1-task501-runtime-v1",
++            ),
++            base_config=DataConfig(prompt_from_task=True),
++        ),
++        batch_size=24,
++        lr_schedule=_optimizer.CosineDecaySchedule(
++            warmup_steps=100,
++            peak_lr=1.5e-5,
++            decay_steps=2_000,
++            decay_lr=1.5e-6,
++        ),
++        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
++        ema_decay=0.999,
++        weight_loader=weight_loaders.CheckpointWeightLoader("/data/axis/copy-74p67/params"),
++        num_train_steps=2_000,
++        save_interval=250,
++        keep_period=250,
++        wandb_enabled=False,
++    ),
++    #
++    # Round 2: expert iteration. Anchor = the base's own sim successes on every simulated task,
++    # plus round-1 checkpoints' successes and mild replays on the weak tasks. Shorter, gentler.
++    #
++    TrainConfig(
++        name="pi05_axis_joint_ft74_v2",
++        model=pi0_config.Pi0Config(pi05=True, action_horizon=10, discrete_state_input=True),
++        data=LeRobotAxisDataConfig(
++            repo_id="local/axis_c6_v2",
++            assets=AssetsConfig(
++                assets_dir="/data/axis/copy-74p67/assets",
++                asset_id="axis-v0.1-task501-runtime-v1",
++            ),
++            base_config=DataConfig(prompt_from_task=True),
++        ),
++        batch_size=24,
++        lr_schedule=_optimizer.CosineDecaySchedule(
++            warmup_steps=100,
++            peak_lr=1e-5,
++            decay_steps=1_200,
++            decay_lr=1e-6,
++        ),
++        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
++        ema_decay=0.999,
++        weight_loader=weight_loaders.CheckpointWeightLoader("/data/axis/copy-74p67/params"),
++        num_train_steps=1_200,
++        save_interval=200,
++        keep_period=200,
++        num_workers=8,
++        wandb_enabled=False,
++    ),
++    #
++    # Round 11: start from the current champion (brunabcardi/pi0.5-iX58tVHFJ52L@3c38c482, 0.76 on prod; a gentle
++    # full FT of the same base with a task-46 fix) and add only our drawer-task data. Gentle and short so its
++    # other skills (incl. the task-46 fix we cannot see in our sim) survive.
++    #
++    TrainConfig(
++        name="pi05_axis_joint_ftchamp",
++        model=pi0_config.Pi0Config(pi05=True, action_horizon=10, discrete_state_input=True),
++        data=LeRobotAxisDataConfig(
++            repo_id="local/axis_c6_v11",
++            assets=AssetsConfig(
++                assets_dir="/var/lib/k0s/axis/competitors/bruna_3c38c482/assets",
++                asset_id="axis-v0.1-task501-runtime-v1",
++            ),
++            base_config=DataConfig(prompt_from_task=True),
++        ),
++        batch_size=24,
++        lr_schedule=_optimizer.CosineDecaySchedule(
++            warmup_steps=50,
++            peak_lr=5e-6,
++            decay_steps=800,
++            decay_lr=1e-6,
++        ),
++        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
++        ema_decay=0.999,
++        weight_loader=weight_loaders.CheckpointWeightLoader("/var/lib/k0s/axis/competitors/bruna_3c38c482/params"),
++        num_train_steps=800,
++        save_interval=200,
++        keep_period=200,
++        num_workers=8,
++        wandb_enabled=False,
++    ),
++    #
++    # Round 13: like ftchamp but 2x LR — anchors on 44/57/46 now protect the unsimulated tasks, so the
++    # drawer-task data can be learned harder.
++    #
++    TrainConfig(
++        name="pi05_axis_joint_ftchamp_hi",
++        model=pi0_config.Pi0Config(pi05=True, action_horizon=10, discrete_state_input=True),
++        data=LeRobotAxisDataConfig(
++            repo_id="local/axis_c6_v13",
++            assets=AssetsConfig(
++                assets_dir="/var/lib/k0s/axis/competitors/bruna_3c38c482/assets",
++                asset_id="axis-v0.1-task501-runtime-v1",
++            ),
++            base_config=DataConfig(prompt_from_task=True),
++        ),
++        batch_size=24,
++        lr_schedule=_optimizer.CosineDecaySchedule(warmup_steps=50, peak_lr=1e-5, decay_steps=1000, decay_lr=1.5e-6),
++        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
++        ema_decay=0.999,
++        weight_loader=weight_loaders.CheckpointWeightLoader("/var/lib/k0s/axis/competitors/bruna_3c38c482/params"),
++        num_train_steps=1000,
++        save_interval=200,
++        keep_period=200,
++        num_workers=8,
++        wandb_enabled=False,
++    ),
+     TrainConfig(
+         name="pi05_libero",
+         model=pi0_config.Pi0Config(pi05=True, action_horizon=10, discrete_state_input=False),

@@ -18,6 +18,8 @@ submit.env
 submit_robot_upload.env
 submit_success_upload.env
 miner.yaml
+miner.yaml.bak
+*.yaml.bak
 miner_robot.yaml
 miner_success.yaml
 validator.yaml
